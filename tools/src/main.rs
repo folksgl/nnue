@@ -60,7 +60,7 @@ fn run(args: &[String]) -> Result<bool, String> {
                 f.get("net").map(String::as_str),
                 num("limit", 200_000.0)? as usize,
                 num("wdl", 0.0)?,
-                num("eval-scale", 400.0)?,
+                num("eval-scale", f64::from(voyager_nnue::SCALE))?,
             )
             .map_err(s)
         }

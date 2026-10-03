@@ -11,7 +11,7 @@
 //! - Feature transformer: 768 → 512, i16, shared by both perspectives (QA = 255).
 //! - Activation: SCReLU, `clamp(x, 0, QA)²`.
 //! - Output: `[side to move | other side]` (1,024) → 1, eight buckets by piece count (QB = 64).
-//! - Result: centipawns from the side to move's point of view (SCALE = 400).
+//! - Result: centipawns from the side to move's point of view (SCALE = 280).
 //!
 //! # Determinism
 //!
@@ -39,8 +39,9 @@ pub const OUTPUT_BUCKETS: usize = 8;
 pub const QA: i32 = 255;
 /// Quantization scale of the output weights.
 pub const QB: i32 = 64;
-/// Scale from the net's raw output to centipawns.
-pub const SCALE: i32 = 400;
+/// Scale from the net's raw output to centipawns: the trainer's `eval_scale`, fitted so that
+/// `sigmoid(cp / SCALE)` best predicts game results on the training data (K = 277.7).
+pub const SCALE: i32 = 280;
 
 /// A side, encoded as Voyager encodes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

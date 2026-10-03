@@ -14,7 +14,7 @@ Licensed under MIT OR Apache-2.0. No dependencies.
 | Feature transformer | 768 → 512, i16, shared by both perspectives (QA = 255) |
 | Activation | SCReLU, `clamp(x, 0, 255)²` |
 | Output | 1,024 → 1, 8 buckets by `(piece_count − 2) / 4` (QB = 64) |
-| Result | centipawns, side to move's point of view (SCALE = 400) |
+| Result | centipawns, side to move's point of view (SCALE = 280) |
 | Accumulator | 1,024 bytes per perspective, 64-byte aligned, `Copy`, no heap |
 | Net file | 803,896 bytes |
 

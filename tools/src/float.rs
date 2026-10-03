@@ -121,6 +121,24 @@ impl FloatNet {
     }
 }
 
+impl FloatNet {
+    /// The same float model with every parameter snapped to its quantization grid: the float
+    /// forward pass on this is what the integer pass approximates, up to integer truncation.
+    pub fn dequantized(&self) -> FloatNet {
+        let snap = |v: &[f32], q: i32| -> Vec<f32> {
+            v.iter()
+                .map(|&x| ((f64::from(x) * f64::from(q)).round() / f64::from(q)) as f32)
+                .collect()
+        };
+        FloatNet {
+            l0w: snap(&self.l0w, QA),
+            l0b: snap(&self.l0b, QA),
+            l1w: snap(&self.l1w, QB),
+            l1b: snap(&self.l1b, QA * QB),
+        }
+    }
+}
+
 /// `export RAW.bin OUT.vynn`.
 pub fn export(raw: &str, out: &str) -> io::Result<()> {
     let net = FloatNet::load(raw)?;
@@ -167,18 +185,36 @@ pub fn eval_val(
         return Ok(true);
     };
     let net = Network::from_bytes(&std::fs::read(net_path)?).map_err(io::Error::other)?;
+    let deq = float.dequantized();
+    let mut deq_vs_quant = Vec::with_capacity(boards.len());
+    let mut float_vs_deq = Vec::with_capacity(boards.len());
     let mut diffs = Vec::with_capacity(boards.len());
     let mut evals = Vec::with_capacity(boards.len());
     for b in &boards {
         let q = Position::from_board(b).evaluate(&net);
         let f = float.forward(b) * eval_scale;
+        let d = deq.forward(b) * eval_scale;
         diffs.push((f64::from(q) - f).abs());
+        deq_vs_quant.push((f64::from(q) - d).abs());
+        float_vs_deq.push((d - f).abs());
         evals.push(f64::from(q));
     }
     diffs.sort_by(f64::total_cmp);
     let mean = diffs.iter().sum::<f64>() / diffs.len() as f64;
     let (p99, max) = (percentile(&diffs, 0.99), diffs[diffs.len() - 1]);
     println!("|quant - float| cp: mean {mean:.3}  p99 {p99:.2}  max {max:.2}");
+    for (name, v) in [
+        ("  integer vs snapped float", &mut deq_vs_quant),
+        ("  snapped vs float (rounding)", &mut float_vs_deq),
+    ] {
+        v.sort_by(f64::total_cmp);
+        let m = v.iter().sum::<f64>() / v.len() as f64;
+        println!(
+            "{name} cp: mean {m:.3}  p99 {:.2}  max {:.2}",
+            percentile(v, 0.99),
+            v[v.len() - 1]
+        );
+    }
     evals.sort_by(f64::total_cmp);
     let clamp = evals.iter().filter(|e| e.abs() > 31_487.0).count();
     println!(

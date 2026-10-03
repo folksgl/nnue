@@ -35,7 +35,7 @@ fn main() {
         ("lr-final", "0.000001"),
         ("wdl-start", "0.0"),
         ("wdl-end", "0.3"),
-        ("eval-scale", "400"),
+        ("eval-scale", "280"),
         ("save-rate", "5"),
         ("threads", "4"),
         ("seed", "20261002"),
