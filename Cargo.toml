@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/voyager-nnue"]
+members = ["crates/voyager-nnue", "tools"]
+exclude = ["trainer"]
 
 [workspace.package]
 edition = "2024"

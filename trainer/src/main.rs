@@ -1,0 +1,121 @@
+//! Trains a voyager-nnue arch-1 net with bullet:
+//! `(768hm -> 512)x2 -> SCReLU -> 1x8 (material buckets)`.
+//!
+//! Only `raw.bin` (float weights) is used downstream: `tools export` does the quantization.
+//! The input mapping (`ChessBucketsMirrored` with one bucket) and `MaterialCount<8>` index features
+//! and buckets exactly as `voyager_nnue::feature_index` / `output_bucket` do.
+
+use std::{collections::BTreeMap, fs, process::exit};
+
+use bullet::{
+    game::{inputs::ChessBucketsMirrored, outputs::MaterialCount},
+    nn::optimiser::AdamW,
+    trainer::{
+        save::SavedFormat,
+        schedule::{TrainingSchedule, TrainingSteps, lr, wdl},
+        settings::LocalSettings,
+    },
+    value::{ValueTrainerBuilder, loader::DirectSequentialDataLoader},
+};
+
+const HIDDEN: usize = 512;
+const BUCKETS: usize = 8;
+
+const USAGE: &str = "usage: voyager-trainer --data FILE --net-id ID [--out DIR] [--superbatches N]
+    [--batches-per-superbatch N] [--batch-size N] [--lr F] [--lr-final F] [--wdl-start F]
+    [--wdl-end F] [--eval-scale F] [--save-rate N] [--threads N] [--seed N]";
+
+fn main() {
+    let mut opts: BTreeMap<String, String> = [
+        ("out", "checkpoints"),
+        ("superbatches", "40"),
+        ("batches-per-superbatch", "6104"),
+        ("batch-size", "16384"),
+        ("lr", "0.001"),
+        ("lr-final", "0.000001"),
+        ("wdl-start", "0.0"),
+        ("wdl-end", "0.3"),
+        ("eval-scale", "400"),
+        ("save-rate", "5"),
+        ("threads", "4"),
+        ("seed", "20261002"),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    for pair in args.chunks(2) {
+        match pair {
+            [k, v] if k.starts_with("--") => {
+                opts.insert(k[2..].to_string(), v.clone());
+            }
+            _ => fail(USAGE),
+        }
+    }
+    let get = |k: &str| opts.get(k).cloned().unwrap_or_else(|| fail(&format!("missing --{k}\n{USAGE}")));
+    let num = |k: &str| get(k).parse::<f64>().unwrap_or_else(|_| fail(&format!("--{k} is not a number")));
+
+    let data = get("data");
+    let net_id = get("net-id");
+    let out = get("out");
+    let superbatches = num("superbatches") as usize;
+    let eval_scale = num("eval-scale") as f32;
+
+    fs::create_dir_all(&out).unwrap_or_else(|e| fail(&format!("{out}: {e}")));
+    let config: String = opts.iter().map(|(k, v)| format!("{k}\t{v}\n")).collect();
+    fs::write(format!("{out}/{net_id}.config.tsv"), config).unwrap_or_else(|e| fail(&e.to_string()));
+
+    let mut trainer = ValueTrainerBuilder::default()
+        .dual_perspective()
+        .seed(num("seed") as u64)
+        // AdamW defaults clip weights to [-1.98, 1.98], so quantized values fit the crate's ranges.
+        .optimiser(AdamW)
+        .inputs(ChessBucketsMirrored::default())
+        .output_buckets(MaterialCount::<BUCKETS>)
+        // raw.bin stores these in this order, untransformed, column-major:
+        // l0w [768][512], l0b [512], l1w [1024][8], l1b [8].
+        .save_format(&[
+            SavedFormat::id("l0w"),
+            SavedFormat::id("l0b"),
+            SavedFormat::id("l1w"),
+            SavedFormat::id("l1b"),
+        ])
+        .loss_fn(|output, target| output.sigmoid().squared_error(target))
+        .build(|builder, stm_inputs, ntm_inputs, output_buckets| {
+            let l0 = builder.new_affine("l0", 768, HIDDEN);
+            let l1 = builder.new_affine("l1", 2 * HIDDEN, BUCKETS);
+            let stm = l0.forward(stm_inputs).screlu();
+            let ntm = l0.forward(ntm_inputs).screlu();
+            l1.forward(stm.concat(ntm)).select(output_buckets)
+        });
+
+    let schedule = TrainingSchedule {
+        net_id: net_id.clone(),
+        eval_scale,
+        steps: TrainingSteps {
+            batch_size: num("batch-size") as usize,
+            batches_per_superbatch: num("batches-per-superbatch") as usize,
+            start_superbatch: 1,
+            end_superbatch: superbatches,
+        },
+        wdl_scheduler: wdl::LinearWDL { start: num("wdl-start") as f32, end: num("wdl-end") as f32 },
+        lr_scheduler: lr::CosineDecayLR {
+            initial_lr: num("lr") as f32,
+            final_lr: num("lr-final") as f32,
+            final_superbatch: superbatches,
+        },
+        save_rate: num("save-rate") as usize,
+    };
+    let settings = LocalSettings {
+        threads: num("threads") as usize,
+        test_set: None,
+        output_directory: &out,
+        batch_queue_size: 64,
+    };
+    trainer.run(&schedule, &settings, &DirectSequentialDataLoader::new(&[data.as_str()]));
+}
+
+fn fail(msg: &str) -> ! {
+    eprintln!("{msg}");
+    exit(2)
+}

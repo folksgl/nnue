@@ -1,0 +1,16 @@
+[package]
+name = "voyager-nnue-tools"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "nnue-tools"
+path = "src/main.rs"
+
+[dependencies]
+voyager-nnue = { path = "../crates/voyager-nnue" }
+cozy-chess = "0.3.4"
+bulletformat = "1.8.0"

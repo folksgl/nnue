@@ -1,0 +1,16 @@
+# Separate workspace: bullet pulls in GPL/AGPL data-format crates (sfbinpack, montyformat) that must
+# stay out of the published crate's workspace. This binary is never distributed.
+[workspace]
+
+[package]
+name = "voyager-trainer"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+bullet = { git = "https://github.com/jw1912/bullet", rev = "c004ebf04025edf91c6ccac47e72d561062a46b5", package = "bullet_lib", features = ["cuda"] }
+
+[profile.release]
+debug = 1

@@ -3,3 +3,4 @@
 /checkpoints/
 /trainer/target/
 /trainer/checkpoints/
+/trainer/Cargo.lock.bak
