@@ -4,6 +4,7 @@ mod check;
 mod data;
 mod float;
 mod prep;
+mod release;
 
 use std::process::ExitCode;
 
@@ -14,7 +15,11 @@ nnue-tools fit-k DATA.bin [LIMIT]            sigmoid scale that best predicts ga
 nnue-tools random-net OUT.vynn SEED          a valid random net, for testing the checks
 nnue-tools export RAW.bin OUT.vynn           quantize bullet's raw.bin into a net file
 nnue-tools eval-val RAW.bin VAL.bin [--net NET.vynn] [--limit N] [--wdl F] [--eval-scale F]
-nnue-tools check NET.vynn [--val VAL.bin] [--games N] [--plies N] [--symmetry N] [--seed N]";
+nnue-tools check NET.vynn [--val VAL.bin] [--games N] [--plies N] [--symmetry N] [--seed N]
+nnue-tools vectors NET.vynn FENS OUT.tsv     exact evaluate() outputs for a FEN list
+nnue-tools verify-vectors NET.vynn VECTORS.tsv
+nnue-tools release ID --raw RAW.bin --config CONFIG.tsv --val VAL.bin --date YYYY-MM-DD
+           [--pipeline ../training] [--binpack-key KEY] [--fens tools/vectors.fens]";
 
 fn flags(rest: &[String]) -> Result<std::collections::HashMap<String, String>, String> {
     rest.chunks(2)
@@ -62,6 +67,7 @@ fn run(args: &[String]) -> Result<bool, String> {
                 num("wdl", 0.0)?,
                 num("eval-scale", f64::from(voyager_nnue::SCALE))?,
             )
+            .map(|(pass, _)| pass)
             .map_err(s)
         }
         ["check", net, ..] => {
@@ -78,6 +84,29 @@ fn run(args: &[String]) -> Result<bool, String> {
                 plies: num("plies", 200)?,
                 symmetry: num("symmetry", 200_000)?,
                 seed: num("seed", 20_261_002)? as u64,
+            })
+            .map(|(pass, _)| pass)
+            .map_err(s)
+        }
+        ["vectors", net, fens, out] => release::vectors(net, fens, out)
+            .map(|n| {
+                println!("{n} vectors → {out}");
+                true
+            })
+            .map_err(s),
+        ["verify-vectors", net, tsv] => release::verify_vectors(net, tsv).map_err(s),
+        ["release", id, ..] => {
+            let f = flags(&args[2..])?;
+            let get = |k: &str| f.get(k).map(String::as_str).ok_or(format!("missing --{k}"));
+            release::release(&release::ReleaseArgs {
+                id,
+                raw: get("raw")?,
+                config: get("config")?,
+                val: get("val")?,
+                date: get("date")?,
+                pipeline: get("pipeline").unwrap_or("../training"),
+                binpack_key: get("binpack-key").unwrap_or("12f0c71a908c9626"),
+                fens: get("fens").unwrap_or("tools/vectors.fens"),
             })
             .map_err(s)
         }

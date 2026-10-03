@@ -80,7 +80,7 @@ fn check_symmetry(net: &Network, pos: &Position, stats: &mut Stats) {
     }
 }
 
-pub fn run(args: &CheckArgs) -> io::Result<bool> {
+pub fn run(args: &CheckArgs) -> io::Result<(bool, serde_json::Value)> {
     let net = Network::from_bytes(&std::fs::read(args.net)?).map_err(io::Error::other)?;
     let mut rng = Rng(args.seed | 1);
     let mut s = Stats::default();
@@ -190,7 +190,18 @@ pub fn run(args: &CheckArgs) -> io::Result<bool> {
         && s.max_removed <= 2
         && (args.games == 0 || (s.castles > 0 && s.en_passant > 0 && s.promotions > 0));
     println!("check: {}", if pass { "PASS" } else { "FAIL" });
-    Ok(pass)
+    let report = serde_json::json!({
+        "simd_path": voyager_nnue::simd_path(),
+        "games": args.games, "plies": s.plies, "seed": args.seed,
+        "updates": s.updates, "refreshes": s.refreshes,
+        "castles": s.castles, "en_passant": s.en_passant, "promotions": s.promotions,
+        "capture_promotions": s.capture_promotions,
+        "max_added": s.max_added, "max_removed": s.max_removed,
+        "incremental_vs_refresh_mismatches": s.mismatches,
+        "symmetry_positions": s.symmetric, "symmetry_val_positions": val_positions,
+        "asymmetric": s.asymmetric, "above_31487": s.clamped, "pass": pass,
+    });
+    Ok((pass, report))
 }
 
 #[cfg(test)]

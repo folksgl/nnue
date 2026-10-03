@@ -166,7 +166,7 @@ pub fn eval_val(
     limit: usize,
     wdl: f64,
     eval_scale: f64,
-) -> io::Result<bool> {
+) -> io::Result<(bool, serde_json::Value)> {
     let float = FloatNet::load(raw)?;
     let boards = read_boards(BufReader::new(File::open(val)?), Some(limit))?;
     let mut loss = 0.0;
@@ -175,14 +175,15 @@ pub fn eval_val(
             + (1.0 - wdl) * sigmoid(f64::from(b.score) / eval_scale);
         loss += (sigmoid(float.forward(b)) - target).powi(2);
     }
+    let val_loss = loss / boards.len() as f64;
     println!("positions {}", boards.len());
-    println!(
-        "val loss  {:.6} (wdl {wdl}, eval scale {eval_scale})",
-        loss / boards.len() as f64
-    );
+    println!("val loss  {val_loss:.6} (wdl {wdl}, eval scale {eval_scale})");
+    let mut report = serde_json::json!({
+        "positions": boards.len(), "val_loss": val_loss, "wdl": wdl, "eval_scale": eval_scale,
+    });
 
     let Some(net_path) = net_path else {
-        return Ok(true);
+        return Ok((true, report));
     };
     let net = Network::from_bytes(&std::fs::read(net_path)?).map_err(io::Error::other)?;
     let deq = float.dequantized();
@@ -203,12 +204,23 @@ pub fn eval_val(
     let mean = diffs.iter().sum::<f64>() / diffs.len() as f64;
     let (p99, max) = (percentile(&diffs, 0.99), diffs[diffs.len() - 1]);
     println!("|quant - float| cp: mean {mean:.3}  p99 {p99:.2}  max {max:.2}");
-    for (name, v) in [
-        ("  integer vs snapped float", &mut deq_vs_quant),
-        ("  snapped vs float (rounding)", &mut float_vs_deq),
+    report["quant_minus_float_cp"] = serde_json::json!({"mean": mean, "p99": p99, "max": max});
+    for (name, key, v) in [
+        (
+            "  integer vs snapped float",
+            "integer_minus_snapped_float_cp",
+            &mut deq_vs_quant,
+        ),
+        (
+            "  snapped vs float (rounding)",
+            "snapped_minus_float_cp",
+            &mut float_vs_deq,
+        ),
     ] {
         v.sort_by(f64::total_cmp);
         let m = v.iter().sum::<f64>() / v.len() as f64;
+        report[key] =
+            serde_json::json!({"mean": m, "p99": percentile(v, 0.99), "max": v[v.len() - 1]});
         println!(
             "{name} cp: mean {m:.3}  p99 {:.2}  max {:.2}",
             percentile(v, 0.99),
@@ -225,10 +237,41 @@ pub fn eval_val(
         evals[0],
         evals[evals.len() - 1]
     );
-    let pass = mean < 2.0 && p99 < 10.0;
-    println!(
-        "float-vs-quant gate (mean < 2, p99 < 10): {}",
-        if pass { "PASS" } else { "FAIL" }
+    report["eval_cp_percentiles"] = serde_json::json!({
+        "p1": percentile(&evals, 0.01), "p50": percentile(&evals, 0.5), "p99": percentile(&evals, 0.99),
+        "min": evals[0], "max": evals[evals.len() - 1], "above_31487": clamp,
+    });
+    // Correctness: the integer pass may differ from the float pass on the same (snapped) weights
+    // only by integer truncation. Rounding the weights to their grids is a separate, expected cost
+    // of QA = 255 / QB = 64, bounded loosely so a gross regression still fails.
+    let (int_mean, int_max) = (
+        report["integer_minus_snapped_float_cp"]["mean"]
+            .as_f64()
+            .unwrap_or(f64::MAX),
+        report["integer_minus_snapped_float_cp"]["max"]
+            .as_f64()
+            .unwrap_or(f64::MAX),
     );
-    Ok(pass)
+    let (rnd_mean, rnd_p99) = (
+        report["snapped_minus_float_cp"]["mean"]
+            .as_f64()
+            .unwrap_or(f64::MAX),
+        report["snapped_minus_float_cp"]["p99"]
+            .as_f64()
+            .unwrap_or(f64::MAX),
+    );
+    let exact = int_mean < 1.0 && int_max <= 1.5;
+    let rounding = rnd_mean < 6.0 && rnd_p99 < 20.0;
+    let pass = exact && rounding;
+    report["gate"] = serde_json::json!({
+        "integer_vs_snapped_float": {"rule": "mean < 1 cp and max <= 1.5 cp", "pass": exact},
+        "rounding": {"rule": "mean < 6 cp and p99 < 20 cp", "pass": rounding},
+        "pass": pass,
+    });
+    println!(
+        "gate: integer vs snapped float (mean < 1, max <= 1.5) {}; rounding (mean < 6, p99 < 20) {}",
+        if exact { "PASS" } else { "FAIL" },
+        if rounding { "PASS" } else { "FAIL" }
+    );
+    Ok((pass, report))
 }

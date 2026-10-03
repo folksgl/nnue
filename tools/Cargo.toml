@@ -14,3 +14,5 @@ path = "src/main.rs"
 voyager-nnue = { path = "../crates/voyager-nnue" }
 cozy-chess = "0.3.4"
 bulletformat = "1.8.0"
+serde_json = "1.0.151"
+sha2 = "0.11.0"

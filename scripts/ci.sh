@@ -15,6 +15,11 @@ for cpu in x86-64 x86-64-v3 x86-64-v4; do
     "$CARGO" clippy --workspace --all-targets --release -- -D warnings
     if [[ $cpu != x86-64-v4 ]] || grep -qw avx512bw /proc/cpuinfo || [[ ${RUN_V4:-0} == 1 ]]; then
         "$CARGO" test --workspace --release -q
+        # Every delivered bundle's test vectors must reproduce exactly on this path.
+        for dir in release/*/; do
+            [[ -f $dir/test_vectors.tsv ]] || continue
+            "$CARGO" run --release -q -p voyager-nnue --example test_vectors -- "$dir"*.vynn "$dir"test_vectors.tsv
+        done
     else
         "$CARGO" test --workspace --release --no-run -q
         echo "   (no AVX-512 BW on this CPU: v4 tests built, not run)"
