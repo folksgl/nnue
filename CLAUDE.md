@@ -18,3 +18,10 @@ Training data comes from `../training` (AWS curation pipeline → `training/data
 - Rust: `~/.cargo/bin/cargo` (not on the non-interactive PATH).
 - `scripts/ci.sh`: fmt, clippy -D warnings and tests for target-cpu x86-64 / x86-64-v3 / x86-64-v4,
   plus MSRV. This CPU (5600X) has no AVX-512: v4 tests are built, not run.
+- Workflow (data → train → release): `docs/TRAINING.md`. Tools: `target/release/nnue-tools` (no args = usage).
+- Trainer is a separate workspace (`trainer/`, bullet pinned in its Cargo.lock; it links GPL/AGPL
+  data-format crates, so it stays out of the main workspace and is never distributed). Build with
+  `CUDA_PATH=$PWD/data/cuda`; run with `LD_LIBRARY_PATH=$PWD/data/cuda/lib64:/usr/lib/wsl/lib`.
+- bullet's `raw.bin` is untransformed column-major floats: l0w [768][512], l0b, l1w [1024][8], l1b.
+  `nnue-tools export` does all quantization; bullet's own quantized output is unused.
+- Float-vs-quant gate: integer vs snapped-float ≤ 1 cp (correctness); rounding mean < 6 / p99 < 20 cp.

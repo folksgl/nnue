@@ -1,0 +1,56 @@
+# Training and releasing a net
+
+The commands below run from `~/chess/nnue`. Big files live in `data/` and `checkpoints/`, both
+ignored by git.
+
+## 1. Data
+
+The binpacks come from the curation pipeline (`../training`, `data/binpack/<key>/`). Check their
+sha256 against `MANIFEST.json`, then convert and shuffle:
+
+```bash
+B=../training/data/binpack/12f0c71a908c9626
+../training/binpack_tool/binpack_tool dump $B/val_sf.binpack   | target/release/nnue-tools convert data/val.bin
+../training/binpack_tool/binpack_tool dump $B/train_sf.binpack | target/release/nnue-tools convert data/train-unshuffled.bin
+target/release/nnue-tools shuffle data/train-unshuffled.bin data/train.bin 20261002
+target/release/nnue-tools fit-k data/train.bin            # K for the trainer's eval scale (277.7 → SCALE 280)
+```
+
+`convert` checks every row: the stored score and result, relative to the side to move, must equal
+the dump's.
+
+`binpack_tool` is the pipeline's data tool. It's built against nnue-pytorch's GPL headers, but it
+only reads data and isn't part of this repo.
+
+## 2. Train (bullet, CUDA)
+
+There's no system CUDA toolkit. `CUDA_PATH` points at NVIDIA's runtime wheels, installed with
+`uv pip install nvidia-cuda-runtime-cu12 nvidia-cuda-nvrtc-cu12 nvidia-cublas-cu12` into
+`data/cuda-venv`, with `data/cuda/lib64` symlinks to the unversioned library names.
+
+```bash
+(cd trainer && CUDA_PATH=$PWD/../data/cuda cargo build --release)
+export LD_LIBRARY_PATH=$PWD/data/cuda/lib64:/usr/lib/wsl/lib
+trainer/target/release/voyager-trainer --data data/train.bin --net-id v1a --out checkpoints/v1a --superbatches 40 --save-rate 5
+```
+
+On the RTX 3070 Ti this runs at about 3.5M positions/s, which is about 29 s per superbatch of 100M
+positions.
+
+## 3. Pick a checkpoint and release
+
+```bash
+for c in checkpoints/v1a/v1a-*/; do target/release/nnue-tools eval-val $c/raw.bin data/val.bin; done
+target/release/nnue-tools release <id> --raw checkpoints/v1a/v1a-N/raw.bin \
+    --config checkpoints/v1a/v1a.config.tsv --val data/val.bin --date YYYY-MM-DD
+scripts/ci.sh      # also re-verifies every bundle's test vectors on each instruction path
+```
+
+`release` refuses to run on a dirty git tree, and refuses to write a bundle when a check fails. It
+writes `release/<id>/` containing:
+- `<id>.vynn`;
+- `PROVENANCE.json`: sha256, commits, data, labels, licenses, check results and the
+  quantization-error numbers;
+- `test_vectors.tsv`.
+
+Voyager adopts a bundle only after its own SPRT passes.
