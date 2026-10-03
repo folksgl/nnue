@@ -1,0 +1,20 @@
+# voyager-nnue workspace
+
+Trains Voyager's NNUE and publishes the `voyager-nnue` inference crate. Requirements:
+`../requirements-nnue.md`. Plan: `~/.claude/plans/i-want-to-plan-humble-gizmo.md` (milestones M0–M7).
+Training data comes from `../training` (AWS curation pipeline → `training/data/binpack/<key>/`).
+
+## Rules
+- No GPL or Stockfish/nnue-pytorch code in this repo (read and reimplement only). Chess logic in
+  `tools/` uses `cozy-chess` (MIT), not shakmaty.
+- `crates/voyager-nnue` has zero dependencies, edition 2024, MSRV 1.89 (AVX-512 intrinsics are
+  stable from 1.89). Hot functions must not allocate, lock, print or do I/O; `from_bytes` never
+  panics.
+- All kernel arithmetic wraps; every SIMD path must equal `simd/scalar.rs` bit for bit.
+- Any change that alters output for the same net bytes needs a new crate version.
+- `cargo publish` only with the user's explicit confirmation.
+
+## Commands
+- Rust: `~/.cargo/bin/cargo` (not on the non-interactive PATH).
+- `scripts/ci.sh`: fmt, clippy -D warnings and tests for target-cpu x86-64 / x86-64-v3 / x86-64-v4,
+  plus MSRV. This CPU (5600X) has no AVX-512: v4 tests are built, not run.
