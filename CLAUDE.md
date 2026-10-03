@@ -25,3 +25,10 @@ Training data comes from `../training` (AWS curation pipeline → `training/data
 - bullet's `raw.bin` is untransformed column-major floats: l0w [768][512], l0b, l1w [1024][8], l1b.
   `nnue-tools export` does all quantization; bullet's own quantized output is unused.
 - Float-vs-quant gate: integer vs snapped-float ≤ 1 cp (correctness); rounding mean < 6 / p99 < 20 cp.
+
+## Status and deferred items (2026-10-03, user decisions)
+- First net: `release/v1a-40/`. Voyager's SPRT on it is deferred.
+- Not publishing to crates.io for now: work locally (Voyager uses a path dependency on
+  `crates/voyager-nnue`).
+- AVX-512 path: compiled and linted only; testing on AVX-512 hardware deferred.
+- bullet's GPL/AGPL transitive deps (sfbinpack, montyformat) are accepted as-is.
