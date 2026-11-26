@@ -1,8 +1,9 @@
 # voyager-nnue workspace
 
 Trains Voyager's NNUE and publishes the `voyager-nnue` inference crate. Requirements:
-`../requirements-nnue.md`. Plan: `~/.claude/plans/i-want-to-plan-humble-gizmo.md` (milestones M0–M7).
-Training data comes from `../training` (AWS curation pipeline → `training/data/binpack/<key>/`).
+`../requirements-nnue.md`. Training data comes from `../training` (AWS curation pipeline →
+`training/data/binpack/<key>/`). `v1a-40` trained on the lichess binpack `12f0c71a908c9626`. The
+Leela-scored LC0 binpack `f35be8375fef1d9a` (405M entries, 2026-10-04) exists but hasn't been used yet.
 
 ## Rules
 - No GPL or Stockfish/nnue-pytorch code in this repo (read and reimplement only). Chess logic in
@@ -15,8 +16,7 @@ Training data comes from `../training` (AWS curation pipeline → `training/data
 - `cargo publish` only with the user's explicit confirmation.
 
 ## Commands
-- Rust: `~/.cargo/bin/cargo` (not on the non-interactive PATH).
-- `scripts/ci.sh`: fmt, clippy -D warnings and tests for target-cpu x86-64 / x86-64-v3 / x86-64-v4,
+- `scripts/ci.sh` (runs `~/.cargo/bin/cargo` unless `CARGO` is set): fmt, clippy -D warnings and tests for target-cpu x86-64 / x86-64-v3 / x86-64-v4,
   plus MSRV. This CPU (5600X) has no AVX-512: v4 tests are built, not run.
 - Workflow (data → train → release): `docs/TRAINING.md`. Tools: `target/release/nnue-tools` (no args = usage).
 - Trainer is a separate workspace (`trainer/`, bullet pinned in its Cargo.lock; it links GPL/AGPL
@@ -28,7 +28,7 @@ Training data comes from `../training` (AWS curation pipeline → `training/data
 
 ## Status and deferred items (2026-10-03, user decisions)
 - First net: `release/v1a-40/`. Voyager's SPRT on it is deferred.
-- Not publishing to crates.io for now: work locally (Voyager uses a path dependency on
-  `crates/voyager-nnue`).
+- Not publishing to crates.io for now: work locally. Voyager's unmerged `stage-5-nnue` branch uses a
+  path dependency on `crates/voyager-nnue` (pinned `=0.1.0`). Voyager's `main` doesn't depend on it yet.
 - AVX-512 path: compiled and linted only; testing on AVX-512 hardware deferred.
 - bullet's GPL/AGPL transitive deps (sfbinpack, montyformat) are accepted as-is.
