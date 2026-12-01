@@ -1,0 +1,90 @@
+{
+ "kind": "source",
+ "id": "lichess-12f0c71a908c9626",
+ "description": "Lichess Elite games labelled by Stockfish 19 at 40k nodes: the curation pipeline's binpack 12f0c71a908c9626, converted and shuffled. `data` and `labels` go into a release's PROVENANCE.json verbatim.",
+ "data": {
+  "binpacks": {
+   "train_sf.binpack": {
+    "bytes": 2595210757,
+    "entries": 79090556,
+    "sha256": "1ccbe44e4241dc43e4d00f4db8a543364c2986be769d4843a217632c0f9356c6"
+   },
+   "val_sf.binpack": {
+    "bytes": 30066447,
+    "entries": 903442,
+    "sha256": "58ffc5dc0653735ed5ac2febb7e25194d7d371dfedfd44fa54e1972135966a7c"
+   }
+  },
+  "conversion": "binpack_tool dump (a data tool built against nnue-pytorch's data_loader headers, GPL-3.0; not distributed) -> nnue-tools convert -> nnue-tools shuffle (seed 20261002)",
+  "holdout_months": [
+   "2025-10",
+   "2025-11"
+  ],
+  "months": {
+   "first": "2014-01",
+   "last": "2025-11"
+  },
+  "origin": "Lichess Elite Database (database.nikonoel.fr): lichess.org games (CC0), 2400+ vs 2200+, no bullet",
+  "pipeline": {
+   "filter": {
+    "label_m1": 60,
+    "m1": 40,
+    "m2": 50,
+    "score_limit": 3000
+   },
+   "keys": {
+    "binpack": "12f0c71a908c9626",
+    "calib_run": "cal-614b5b06292a",
+    "curate": "1abfc3bf894cb5e0",
+    "emit": "a1968b573f61c8f4",
+    "extract": "421f196db0cc48ce",
+    "labels": "sf19-b2497913-n40000-h16-t1-three1",
+    "main_run": "main-e24ec67e9939",
+    "pilot_binpack": "08714ef0c2b5d10c",
+    "pilot_curate": "73d97290b127216a",
+    "pilot_emit": "4ec208ccec5456ff",
+    "select": "bebb51ac7b7edcbc"
+   },
+   "profile": "full",
+   "project": "Voyager NNUE curation pipeline (~/chess/training, AWS us-east-2)",
+   "select": {
+    "pc_y": [
+     0.0,
+     0.4,
+     1.0,
+     1.0,
+     0.75
+    ],
+    "recency_from": "2021-12",
+    "seed": 20200512,
+    "train_target": 226600000,
+    "val_target": 2500000,
+    "w_new": 1.0,
+    "w_old": 0.6
+   }
+  },
+  "train_positions": 79090556,
+  "val_positions": 903442
+ },
+ "labels": {
+  "bench_signature": 2497913,
+  "engine": "Stockfish 19",
+  "hash_mb": 16,
+  "nodes": 40000,
+  "note": "Labels come from another engine (Stockfish 19) and import its biases (D-43). No Stockfish code, net or trainer output is used.",
+  "score": "Stockfish normalised centipawns, side to move (curation spec Rule N2)",
+  "threads": 1
+ },
+ "converted": {
+  "train": {
+   "path": "data/train.bin",
+   "records": 79090556,
+   "sha256": "79efbc7dd7fcfe7b31581a04a8145fba1ceb679be7ea289385861140f5da9c75"
+  },
+  "val": {
+   "path": "data/val.bin",
+   "records": 903442,
+   "sha256": "fb73b702f75ce5e18a12566369f25a6cabceea7c9616521dfddb785909a65bf1"
+  }
+ }
+}

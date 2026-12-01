@@ -21,7 +21,8 @@ nnue-tools check NET.vynn [--val VAL.bin] [--games N] [--plies N] [--symmetry N]
 nnue-tools vectors NET.vynn FENS OUT.tsv     exact evaluate() outputs for a FEN list
 nnue-tools verify-vectors NET.vynn VECTORS.tsv
 nnue-tools release ID --raw RAW.bin --config CONFIG.tsv --val VAL.bin --date YYYY-MM-DD
-           [--pipeline ../training] [--binpack-key KEY] [--fens tools/vectors.fens]";
+           [--data datasets/lichess-12f0c71a908c9626.json] [--fens tools/vectors.fens]
+           --data is the training data's dataset manifest (docs/TRAINING.md)";
 
 fn flags(rest: &[String]) -> Result<std::collections::HashMap<String, String>, String> {
     rest.chunks(2)
@@ -129,8 +130,7 @@ fn run(args: &[String]) -> Result<bool, String> {
                 config: get("config")?,
                 val: get("val")?,
                 date: get("date")?,
-                pipeline: get("pipeline").unwrap_or("../training"),
-                binpack_key: get("binpack-key").unwrap_or("12f0c71a908c9626"),
+                data: get("data").unwrap_or("datasets/lichess-12f0c71a908c9626.json"),
                 fens: get("fens").unwrap_or("tools/vectors.fens"),
             })
             .map_err(s)

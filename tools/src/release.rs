@@ -133,12 +133,126 @@ fn read_config(path: &str) -> io::Result<Value> {
     Ok(Value::Object(map))
 }
 
+/// The training data's `data` and `labels` sections for PROVENANCE.json, from a dataset manifest.
+///
+/// A `source` manifest holds both sections verbatim, plus its converted files. A `mix` manifest
+/// names its sources (paths to source manifests), the shuffle that joined them and the shuffled
+/// file; its `data` is `{mix, sources: [each source's data]}` and its `labels` the list of each
+/// source's labels. The trainer config's `data` path must be the file the manifest describes,
+/// and that file, when present here, must hold the recorded number of records.
+fn data_provenance(manifest: &str, config: &Value) -> io::Result<(Value, Value)> {
+    let m = read_json(Path::new(manifest))?;
+    let (data, labels, file) = match m["kind"].as_str() {
+        Some("source") => (
+            m["data"].clone(),
+            m["labels"].clone(),
+            m["converted"]["train"].clone(),
+        ),
+        Some("mix") => {
+            let mut sources = Vec::new();
+            let mut labels = Vec::new();
+            for s in m["sources"].as_array().into_iter().flatten() {
+                let path = s
+                    .as_str()
+                    .ok_or_else(|| other(format!("{manifest}: a source is not a path")))?;
+                let src = read_json(Path::new(path))?;
+                if src["kind"] != "source" {
+                    return Err(other(format!("{path}: not a source manifest")));
+                }
+                sources.push(src["data"].clone());
+                labels.push(src["labels"].clone());
+            }
+            if sources.is_empty() {
+                return Err(other(format!("{manifest}: a mix with no sources")));
+            }
+            let data = json!({
+                "mix": { "id": m["id"], "shuffle": m["shuffle"], "file": m["file"] },
+                "sources": sources,
+            });
+            (data, Value::Array(labels), m["file"].clone())
+        }
+        _ => return Err(other(format!("{manifest}: kind is neither source nor mix"))),
+    };
+    if data.is_null() || labels.is_null() {
+        return Err(other(format!("{manifest}: no data or labels section")));
+    }
+    let path = file["path"]
+        .as_str()
+        .ok_or_else(|| other(format!("{manifest}: no training file path")))?;
+    if config["data"].as_str() != Some(path) {
+        return Err(other(format!(
+            "the net was trained on {}, but {manifest} describes {path}",
+            config["data"]
+        )));
+    }
+    if let (Ok(meta), Some(records)) = (std::fs::metadata(path), file["records"].as_u64())
+        && meta.len() != records * crate::data::RECORD as u64
+    {
+        return Err(other(format!(
+            "{path} holds {} records, {manifest} says {records}",
+            meta.len() / crate::data::RECORD as u64
+        )));
+    }
+    Ok((data, labels))
+}
+
+/// The checkpoint a raw.bin came from: its directory, and the superbatch when the directory is
+/// named `<run>-<superbatch>` as the trainer names them.
+fn checkpoint(raw: &str) -> Value {
+    let dir = Path::new(raw).parent().unwrap_or(Path::new(""));
+    let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let superbatch = name
+        .rsplit_once('-')
+        .and_then(|(_, n)| n.parse::<u64>().ok());
+    json!({ "dir": dir.display().to_string(), "superbatch": superbatch })
+}
+
+/// For a net trained from `--init`: the released net it started from, found by its raw weights'
+/// sha256 among `release/*/PROVENANCE.json`, with that net's data, labels and own init. `None`
+/// for a net trained from scratch. An init net that was never released is an error, because
+/// the bundle could not say what data shaped its starting weights.
+fn init_provenance(config: &Value) -> io::Result<Option<Value>> {
+    let Some(dir) = config["init"].as_str() else {
+        return Ok(None);
+    };
+    let sha = config["init-raw-sha256"]
+        .as_str()
+        .ok_or_else(|| other("the config has init but no init-raw-sha256"))?;
+    let mut ids: Vec<_> = std::fs::read_dir("release")?
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .collect();
+    ids.sort();
+    for id in ids {
+        let Ok(p) = read_json(&Path::new("release").join(&id).join("PROVENANCE.json")) else {
+            continue;
+        };
+        if p["trainer"]["raw_weights_sha256"] == sha {
+            let mut init = json!({
+                "checkpoint": dir,
+                "raw_weights_sha256": sha,
+                "release": id,
+                "net_sha256": p["net"]["sha256"],
+                "data": p["data"],
+                "labels": p["labels"],
+            });
+            if !p["trainer"]["init"].is_null() {
+                init["init"] = p["trainer"]["init"].clone();
+            }
+            return Ok(Some(init));
+        }
+    }
+    Err(other(format!(
+        "--init {dir} (raw sha256 {sha}) matches no release: release the initial net first"
+    )))
+}
+
 pub struct ReleaseArgs<'a> {
     pub id: &'a str,
     pub raw: &'a str,
     pub config: &'a str,
-    pub pipeline: &'a str,
-    pub binpack_key: &'a str,
+    /// A dataset manifest (`datasets/*.json`): the training data's provenance.
+    pub data: &'a str,
     pub val: &'a str,
     pub fens: &'a str,
     pub date: &'a str,
@@ -155,6 +269,9 @@ pub fn release(a: &ReleaseArgs) -> io::Result<bool> {
     if dir.exists() {
         return Err(other(format!("{} already exists", dir.display())));
     }
+    let config = read_config(a.config)?;
+    let (data, labels) = data_provenance(a.data, &config)?;
+    let init = init_provenance(&config)?;
 
     let bytes = float::FloatNet::load(a.raw)?.quantize().map_err(other)?;
     let net_name = format!("{}.vynn", a.id);
@@ -187,15 +304,6 @@ pub fn release(a: &ReleaseArgs) -> io::Result<bool> {
         ));
     }
 
-    let bp_dir = Path::new(a.pipeline)
-        .join("data/binpack")
-        .join(a.binpack_key);
-    let pull = read_json(&bp_dir.join("PULL_OK.json"))?;
-    let manifest = read_json(&bp_dir.join("MANIFEST.json"))?;
-    let profile = pull["profile"].as_str().unwrap_or("full");
-    let params = read_json(&Path::new(a.pipeline).join(format!("pipeline/params/{profile}.json")))?;
-    let label = &manifest["spec"]["label"];
-
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join(&net_name), &bytes)?;
     std::fs::remove_file(&tmp_net)?;
@@ -206,7 +314,7 @@ pub fn release(a: &ReleaseArgs) -> io::Result<bool> {
         dir.join("test_vectors.tsv").to_str().expect("utf-8"),
     )?;
 
-    let provenance = json!({
+    let mut provenance = json!({
         "net": {
             "file": net_name,
             "sha256": sha256_hex(&bytes),
@@ -223,40 +331,21 @@ pub fn release(a: &ReleaseArgs) -> io::Result<bool> {
             "repository": "https://github.com/jw1912/bullet",
             "commit": bullet_commit()?,
             "license": "MIT",
-            "config": read_config(a.config)?,
+            "config": config,
+            "checkpoint": checkpoint(a.raw),
             "raw_weights_sha256": sha256_hex(&std::fs::read(a.raw)?),
             "quantization": "nnue-tools export: round-to-nearest of bullet's float raw.bin (QA 255 for the feature transformer, QB 64 for output weights, QA*QB for output biases)",
             "note": "bullet_lib depends unconditionally on sfbinpack (GPL-3.0) and montyformat (AGPL-3.0); the trainer binary links them but is never distributed, and training read only bulletformat records written by nnue-tools.",
         },
-        "data": {
-            "origin": "Lichess Elite Database (database.nikonoel.fr): lichess.org games (CC0), 2400+ vs 2200+, no bullet",
-            "months": params["months"],
-            "holdout_months": params["holdout_months"],
-            "pipeline": {
-                "project": "Voyager NNUE curation pipeline (~/chess/training, AWS us-east-2)",
-                "profile": profile,
-                "keys": pull["keys"],
-                "select": params["select"],
-                "filter": params["filter"],
-            },
-            "binpacks": manifest["files"],
-            "conversion": "binpack_tool dump (a data tool built against nnue-pytorch's data_loader headers, GPL-3.0; not distributed) -> nnue-tools convert -> nnue-tools shuffle (seed 20261002)",
-            "train_positions": manifest["files"]["train_sf.binpack"]["entries"],
-            "val_positions": manifest["files"]["val_sf.binpack"]["entries"],
-        },
-        "labels": {
-            "engine": label["sf_version"],
-            "bench_signature": label["bench_signature"],
-            "nodes": label["nodes"],
-            "threads": 1,
-            "hash_mb": label["hash_mb"],
-            "score": "Stockfish normalised centipawns, side to move (curation spec Rule N2)",
-            "note": "Labels come from another engine (Stockfish 19) and import its biases (D-43). No Stockfish code, net or trainer output is used.",
-        },
+        "data": data,
+        "labels": labels,
         "results": { "contempt": "none", "check": check_report, "float_vs_quantized": quant_report },
         "test_vectors": { "file": "test_vectors.tsv", "count": n_vectors },
         "created": a.date,
     });
+    if let Some(init) = init {
+        provenance["trainer"]["init"] = init;
+    }
     let mut f = std::fs::File::create(dir.join("PROVENANCE.json"))?;
     f.write_all(
         serde_json::to_string_pretty(&provenance)
@@ -270,4 +359,75 @@ pub fn release(a: &ReleaseArgs) -> io::Result<bool> {
         sha256_hex(&bytes)
     );
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> String {
+        std::env::temp_dir()
+            .join(format!(
+                "voyager-nnue-release-{}-{name}",
+                std::process::id()
+            ))
+            .display()
+            .to_string()
+    }
+
+    fn source(path: &str, origin: &str, file: &str) {
+        let m = json!({
+            "kind": "source",
+            "data": { "origin": origin },
+            "labels": { "engine": origin },
+            "converted": { "train": { "path": file, "records": 3 } },
+        });
+        std::fs::write(path, m.to_string()).unwrap();
+    }
+
+    #[test]
+    fn a_source_manifest_gives_its_sections_verbatim() {
+        let (m, bin) = (tmp("a.json"), tmp("a.bin"));
+        source(&m, "A", &bin);
+        std::fs::write(&bin, [0u8; 96]).unwrap();
+        let (data, labels) = data_provenance(&m, &json!({ "data": bin })).unwrap();
+        assert_eq!(
+            (data, labels),
+            (json!({"origin": "A"}), json!({"engine": "A"}))
+        );
+        // The config must name the manifest's file, and the file must hold its records.
+        assert!(data_provenance(&m, &json!({ "data": "other.bin" })).is_err());
+        std::fs::write(&bin, [0u8; 64]).unwrap();
+        assert!(data_provenance(&m, &json!({ "data": bin })).is_err());
+        std::fs::remove_file(&m).unwrap();
+        std::fs::remove_file(&bin).unwrap();
+    }
+
+    #[test]
+    fn a_mix_manifest_lists_every_source() {
+        let (a, b, mix) = (tmp("ma.json"), tmp("mb.json"), tmp("mix.json"));
+        source(&a, "A", "a.bin");
+        source(&b, "B", "b.bin");
+        let m = json!({
+            "kind": "mix", "id": "ab", "sources": [a, b],
+            "shuffle": { "seed": 5 }, "file": { "path": "ab.bin", "records": 6 },
+        });
+        std::fs::write(&mix, m.to_string()).unwrap();
+        let (data, labels) = data_provenance(&mix, &json!({ "data": "ab.bin" })).unwrap();
+        assert_eq!(data["mix"]["id"], "ab");
+        assert_eq!(data["sources"], json!([{"origin": "A"}, {"origin": "B"}]));
+        assert_eq!(labels, json!([{"engine": "A"}, {"engine": "B"}]));
+        for p in [a, b, mix] {
+            std::fs::remove_file(p).unwrap();
+        }
+    }
+
+    #[test]
+    fn checkpoint_reads_the_superbatch_from_the_directory() {
+        assert_eq!(
+            checkpoint("checkpoints/v1a/v1a-40/raw.bin"),
+            json!({ "dir": "checkpoints/v1a/v1a-40", "superbatch": 40 })
+        );
+        assert_eq!(checkpoint("raw.bin")["superbatch"], Value::Null);
+    }
 }

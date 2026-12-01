@@ -54,7 +54,8 @@ positions.
 ```bash
 for c in checkpoints/v1a/v1a-*/; do target/release/nnue-tools eval-val $c/raw.bin data/val.bin; done
 target/release/nnue-tools release <id> --raw checkpoints/v1a/v1a-N/raw.bin \
-    --config checkpoints/v1a/v1a.config.tsv --val data/val.bin --date YYYY-MM-DD
+    --config checkpoints/v1a/v1a.config.tsv --val data/val.bin --date YYYY-MM-DD \
+    [--data datasets/<manifest>.json]
 scripts/ci.sh      # also re-verifies every bundle's test vectors on each instruction path
 ```
 
@@ -64,5 +65,16 @@ writes `release/<id>/` containing:
 - `PROVENANCE.json`: sha256, commits, data, labels, licenses, check results and the
   quantization-error numbers;
 - `test_vectors.tsv`.
+
+`--data` names the training data's manifest in `datasets/` (default: the lichess set). A
+**source** manifest holds the `data` and `labels` sections that go into PROVENANCE.json verbatim,
+and its converted files' paths, record counts and sha256. A **mix** manifest lists its source
+manifests, the shuffle that joined them and the shuffled file. Its PROVENANCE `data` is
+`{mix, sources: [...]}` and its `labels` a list, one entry per source. `release` refuses a
+manifest whose training file isn't the config's `data`, or doesn't hold the recorded number of
+records. It also records the checkpoint directory and superbatch (`trainer.checkpoint`). For a
+net trained with `--init`, it records the released net it started from (`trainer.init`), found by
+its raw weights' sha256, with that net's data and labels. An init net that was never released is
+an error.
 
 Voyager adopts a bundle only after its own SPRT passes.
