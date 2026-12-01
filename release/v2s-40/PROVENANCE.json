@@ -1,0 +1,266 @@
+{
+  "crate": {
+    "name": "voyager-nnue",
+    "version": "0.1.0"
+  },
+  "created": "2026-12-01",
+  "data": {
+    "binpacks": {
+      "train_lc0.binpack": {
+        "bytes": 8443766767,
+        "entries": 405198758,
+        "sha256": "02599548e4057dd5eeb4d182d139ea4d90b688ab2f1527e5706e4920429517f8"
+      }
+    },
+    "conversion": "binpack_tool dump (a data tool built against nnue-pytorch's data_loader headers, GPL-3.0; not distributed) -> nnue-tools convert -> nnue-tools shuffle (seed 20261201) -> the last 1,000,000 records held out as data/lc0-val.bin (a position-level holdout: positions from the same game can fall on both sides)",
+    "license": "ODbL 1.0 (database) / DbCL 1.0 (contents)",
+    "origin": "Leela Chess Zero training data (storage.lczero.org/files/training_data/), runs test80 and test91, until 2026-10-01",
+    "pipeline": {
+      "filter": {
+        "m1": 40,
+        "native": {
+          "kld_max": 1.5,
+          "q_st_max": null,
+          "reject_offpolicy": true,
+          "repair_max": 0.2,
+          "rq_bq_max": 0.15,
+          "visits_min": null
+        },
+        "score_limit": 3000,
+        "score_map": "wdl_cp"
+      },
+      "keys": {
+        "binpack": "f35be8375fef1d9a",
+        "curate": "2442d36a9a8c6022",
+        "decode": "b633c1efd72499fd",
+        "emit": "b872aee6a062feec",
+        "labels": "sf19-b2497913-h16-t1-eq1",
+        "lichess_emit": "a1968b573f61c8f4",
+        "lichess_select": "bebb51ac7b7edcbc",
+        "main_run": "lc0-9b4ec395e937",
+        "manifest": "3581bc6c87ce31fd",
+        "pilot_report": "3e6cd6a45f16d72a",
+        "pilot_run": "lc0cal-0f3fed6a2ec1",
+        "pool": "e530c714351e5a37"
+      },
+      "profile": "lc0",
+      "project": "Voyager NNUE curation pipeline (~/chess/training, AWS us-east-2)",
+      "rescore": {
+        "best_move": true,
+        "best_score": true,
+        "deblunder": true,
+        "deblunder_threshold": 0.1,
+        "deblunder_width": 0.03,
+        "rescorer_commit": "a69c7fb1f2aefce9a8f22e6fa867e466c1d3687e",
+        "syzygy": "3-4-5"
+      },
+      "sources": {
+        "test80": {
+          "target_positions": 1100000000
+        },
+        "test91": {
+          "target_positions": 400000000
+        }
+      }
+    },
+    "train_positions": 404198758,
+    "val_positions": 1000000
+  },
+  "labels": {
+    "engine": "Leela Chess Zero: the search values (W/L) recorded in its test80/test91 training data, rescored by the lczero rescorer (Syzygy 3-5, deblunder; commit in data.pipeline.rescore)",
+    "filter_engine": "Stockfish 19 (bench 2497913) static and depth-1 evaluations, used only for the M1 filter (m1 40); none of its scores are labels",
+    "fit_k": "114.6 on 5M training positions (lichess set: 277.7): Leela's scores track its self-play results more closely than human games track Stockfish's",
+    "note": "Scores come from another engine (Leela Chess Zero) and import its biases (D-43). No Leela or Stockfish code, net or trainer output is used.",
+    "score": "Stockfish-normalised centipawns derived from Leela's W/L (curation spec score_map wdl_cp), side to move; results are the training games' outcomes"
+  },
+  "net": {
+    "arch_id": 1,
+    "architecture": "(768 inputs, horizontally mirrored, no king buckets -> 512) x 2 perspectives -> SCReLU -> 1 x 8 material buckets; QA 255, QB 64, SCALE 280",
+    "bytes": 803896,
+    "file": "v2s-40.vynn",
+    "format_version": 1,
+    "license": "MIT OR Apache-2.0",
+    "sha256": "c4540ab3756d7846694d9dcc922fb420201e84bd14c9f23d6bfd548f589323d6"
+  },
+  "results": {
+    "check": {
+      "above_31487": 0,
+      "asymmetric": 0,
+      "capture_promotions": 2458,
+      "castles": 4969,
+      "en_passant": 2417,
+      "games": 10000,
+      "incremental_vs_refresh_mismatches": 0,
+      "max_added": 2,
+      "max_removed": 2,
+      "pass": true,
+      "plies": 1905641,
+      "promotions": 15020,
+      "refreshes": 46877,
+      "seed": 20261002,
+      "simd_path": "scalar",
+      "symmetry_positions": 2105641,
+      "symmetry_val_positions": 200000,
+      "updates": 3764405
+    },
+    "contempt": "none",
+    "float_vs_quantized": {
+      "eval_cp_percentiles": {
+        "above_31487": 0,
+        "max": 1969.0,
+        "min": -1414.0,
+        "p1": -392.0,
+        "p50": 6.0,
+        "p99": 474.0
+      },
+      "eval_scale": 280.0,
+      "gate": {
+        "integer_vs_snapped_float": {
+          "pass": true,
+          "rule": "mean < 1 cp and max <= 1.5 cp"
+        },
+        "pass": true,
+        "rounding": {
+          "pass": true,
+          "rule": "mean < 6 cp and p99 < 20 cp"
+        }
+      },
+      "integer_minus_snapped_float_cp": {
+        "max": 1.0145723560208069,
+        "mean": 0.5055695606485173,
+        "p99": 0.995819846118593
+      },
+      "positions": 200000,
+      "quant_minus_float_cp": {
+        "max": 27.165301064160587,
+        "mean": 4.416451777035434,
+        "p99": 14.48460335979371
+      },
+      "snapped_minus_float_cp": {
+        "max": 27.219513607445776,
+        "mean": 4.428293508128421,
+        "p99": 14.593737983621509
+      },
+      "val_loss": 0.0029504728586786546,
+      "wdl": 0.0
+    }
+  },
+  "source": {
+    "commit": "eb890d6c2c25193570ba221eac46008944e6e561",
+    "project": "voyager-nnue workspace (~/chess/nnue)"
+  },
+  "test_vectors": {
+    "count": 40,
+    "file": "test_vectors.tsv"
+  },
+  "trainer": {
+    "checkpoint": {
+      "dir": "checkpoints/v2s/v2s-40",
+      "superbatch": 40
+    },
+    "commit": "c004ebf04025edf91c6ccac47e72d561062a46b5",
+    "config": {
+      "batch-size": "16384",
+      "batches-per-superbatch": "6104",
+      "data": "data/lc0.bin",
+      "eval-scale": "280",
+      "init": "checkpoints/v1a/v1a-40",
+      "init-raw-sha256": "dddbaca8942dc366b056262b7fc73cf792e575a254ba855fc6e6c11595587942",
+      "lr": "0.0005",
+      "lr-final": "0.000001",
+      "net-id": "v2s",
+      "out": "checkpoints/v2s",
+      "save-rate": "10",
+      "seed": "20261002",
+      "superbatches": "40",
+      "threads": "4",
+      "wdl-end": "0.1",
+      "wdl-start": "0.0"
+    },
+    "init": {
+      "checkpoint": "checkpoints/v1a/v1a-40",
+      "data": {
+        "binpacks": {
+          "train_sf.binpack": {
+            "bytes": 2595210757,
+            "entries": 79090556,
+            "sha256": "1ccbe44e4241dc43e4d00f4db8a543364c2986be769d4843a217632c0f9356c6"
+          },
+          "val_sf.binpack": {
+            "bytes": 30066447,
+            "entries": 903442,
+            "sha256": "58ffc5dc0653735ed5ac2febb7e25194d7d371dfedfd44fa54e1972135966a7c"
+          }
+        },
+        "conversion": "binpack_tool dump (a data tool built against nnue-pytorch's data_loader headers, GPL-3.0; not distributed) -> nnue-tools convert -> nnue-tools shuffle (seed 20261002)",
+        "holdout_months": [
+          "2025-10",
+          "2025-11"
+        ],
+        "months": {
+          "first": "2014-01",
+          "last": "2025-11"
+        },
+        "origin": "Lichess Elite Database (database.nikonoel.fr): lichess.org games (CC0), 2400+ vs 2200+, no bullet",
+        "pipeline": {
+          "filter": {
+            "label_m1": 60,
+            "m1": 40,
+            "m2": 50,
+            "score_limit": 3000
+          },
+          "keys": {
+            "binpack": "12f0c71a908c9626",
+            "calib_run": "cal-614b5b06292a",
+            "curate": "1abfc3bf894cb5e0",
+            "emit": "a1968b573f61c8f4",
+            "extract": "421f196db0cc48ce",
+            "labels": "sf19-b2497913-n40000-h16-t1-three1",
+            "main_run": "main-e24ec67e9939",
+            "pilot_binpack": "08714ef0c2b5d10c",
+            "pilot_curate": "73d97290b127216a",
+            "pilot_emit": "4ec208ccec5456ff",
+            "select": "bebb51ac7b7edcbc"
+          },
+          "profile": "full",
+          "project": "Voyager NNUE curation pipeline (~/chess/training, AWS us-east-2)",
+          "select": {
+            "pc_y": [
+              0.0,
+              0.4,
+              1.0,
+              1.0,
+              0.75
+            ],
+            "recency_from": "2021-12",
+            "seed": 20200512,
+            "train_target": 226600000,
+            "val_target": 2500000,
+            "w_new": 1.0,
+            "w_old": 0.6
+          }
+        },
+        "train_positions": 79090556,
+        "val_positions": 903442
+      },
+      "labels": {
+        "bench_signature": 2497913,
+        "engine": "Stockfish 19",
+        "hash_mb": 16,
+        "nodes": 40000,
+        "note": "Labels come from another engine (Stockfish 19) and import its biases (D-43). No Stockfish code, net or trainer output is used.",
+        "score": "Stockfish normalised centipawns, side to move (curation spec Rule N2)",
+        "threads": 1
+      },
+      "net_sha256": "e091aba82f85f84d50d55612f98caa06ffe9101a29fb4e0199581b093e9dbead",
+      "raw_weights_sha256": "dddbaca8942dc366b056262b7fc73cf792e575a254ba855fc6e6c11595587942",
+      "release": "v1a-40"
+    },
+    "license": "MIT",
+    "name": "bullet",
+    "note": "bullet_lib depends unconditionally on sfbinpack (GPL-3.0) and montyformat (AGPL-3.0); the trainer binary links them but is never distributed, and training read only bulletformat records written by nnue-tools.",
+    "quantization": "nnue-tools export: round-to-nearest of bullet's float raw.bin (QA 255 for the feature transformer, QB 64 for output weights, QA*QB for output biases)",
+    "raw_weights_sha256": "286038d130cb1218c0aa57e7802a13a62b528e63963187cc5438009beef77c7c",
+    "repository": "https://github.com/jw1912/bullet"
+  }
+}
