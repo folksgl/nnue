@@ -7,6 +7,8 @@
 
 use std::{collections::BTreeMap, fs, process::exit};
 
+use sha2::{Digest, Sha256};
+
 use bullet::{
     game::{inputs::ChessBucketsMirrored, outputs::MaterialCount},
     nn::optimiser::AdamW,
@@ -23,7 +25,11 @@ const BUCKETS: usize = 8;
 
 const USAGE: &str = "usage: voyager-trainer --data FILE --net-id ID [--out DIR] [--superbatches N]
     [--batches-per-superbatch N] [--batch-size N] [--lr F] [--lr-final F] [--wdl-start F]
-    [--wdl-end F] [--eval-scale F] [--save-rate N] [--threads N] [--seed N]";
+    [--wdl-end F] [--eval-scale F] [--save-rate N] [--threads N] [--seed N] [--init CHECKPOINT]
+
+--init CHECKPOINT starts from a saved checkpoint's weights (a directory holding raw.bin and
+optimiser_state/, e.g. checkpoints/v1a/v1a-40), with fresh optimiser moments and the schedule
+given here. The checkpoint's raw.bin sha256 goes into the config as init-raw-sha256.";
 
 fn main() {
     let mut opts: BTreeMap<String, String> = [
@@ -52,7 +58,13 @@ fn main() {
             _ => fail(USAGE),
         }
     }
-    let get = |k: &str| opts.get(k).cloned().unwrap_or_else(|| fail(&format!("missing --{k}\n{USAGE}")));
+    let init = opts.get("init").cloned();
+    if let Some(dir) = &init {
+        let raw = fs::read(format!("{dir}/raw.bin")).unwrap_or_else(|e| fail(&format!("{dir}/raw.bin: {e}")));
+        let hex: String = Sha256::digest(&raw).iter().map(|b| format!("{b:02x}")).collect();
+        opts.insert("init-raw-sha256".to_string(), hex);
+    }
+    let get =|k: &str| opts.get(k).cloned().unwrap_or_else(|| fail(&format!("missing --{k}\n{USAGE}")));
     let num = |k: &str| get(k).parse::<f64>().unwrap_or_else(|_| fail(&format!("--{k} is not a number")));
 
     let data = get("data");
@@ -88,6 +100,13 @@ fn main() {
             let ntm = l0.forward(ntm_inputs).screlu();
             l1.forward(stm.concat(ntm)).select(output_buckets)
         });
+    if let Some(dir) = &init {
+        // Weights only: the optimiser's moments start fresh for this schedule.
+        trainer
+            .optimiser
+            .load_weights_from_file(&format!("{dir}/optimiser_state/weights.bin"))
+            .unwrap_or_else(|e| fail(&format!("--init {dir}: {e:?}")));
+    }
 
     let schedule = TrainingSchedule {
         net_id: net_id.clone(),

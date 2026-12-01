@@ -41,6 +41,11 @@ export LD_LIBRARY_PATH=$PWD/data/cuda/lib64:/usr/lib/wsl/lib
 trainer/target/release/voyager-trainer --data data/train.bin --net-id v1a --out checkpoints/v1a --superbatches 40 --save-rate 5
 ```
 
+`--init CHECKPOINT` starts from a saved checkpoint's weights (for example
+`checkpoints/v1a/v1a-40`) instead of a random net, with fresh optimiser moments and the schedule
+given on the command line: the second stage of a staged recipe. The checkpoint's `raw.bin`
+sha256 goes into the config as `init-raw-sha256`.
+
 On the RTX 3070 Ti this runs at about 3.5M positions/s, which is about 29 s per superbatch of 100M
 positions.
 

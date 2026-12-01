@@ -10,6 +10,7 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
+sha2 = "0.11.0"
 bullet = { git = "https://github.com/jw1912/bullet", rev = "c004ebf04025edf91c6ccac47e72d561062a46b5", package = "bullet_lib", features = ["cuda"] }
 
 [profile.release]
