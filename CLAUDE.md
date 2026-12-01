@@ -28,8 +28,9 @@ Leela-scored LC0 binpack `f35be8375fef1d9a` (405M entries, 2026-10-04) exists bu
 
 ## Status and deferred items (2026-10-03, user decisions)
 - First net: `release/v1a-40/`. Voyager's SPRT on it is deferred.
-- Not publishing to crates.io for now: work locally. Voyager depends on `crates/voyager-nnue` by path
-  (pinned `=0.1.0`) and embeds `v1a-40` (merged 2026-11-26). A change to this crate's output is
-  therefore a change to Voyager's.
+- Not publishing to crates.io for now. Voyager depends on `crates/voyager-nnue` by git, pinned to
+  one commit of this repo (`rev` in its Cargo.toml, version `=0.1.0`; a path dependency until
+  2026-11-28), and embeds `v1a-40` (merged 2026-11-26). A change reaches Voyager only when it is
+  pushed and Voyager moves its `rev`, and a change to this crate's output is a change to Voyager's.
 - AVX-512 path: compiled and linted only; testing on AVX-512 hardware deferred.
 - bullet's GPL/AGPL transitive deps (sfbinpack, montyformat) are accepted as-is.
