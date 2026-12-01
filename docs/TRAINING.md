@@ -12,12 +12,19 @@ sha256 against `MANIFEST.json`, then convert and shuffle:
 B=../training/data/binpack/12f0c71a908c9626
 ../training/binpack_tool/binpack_tool dump $B/val_sf.binpack   | target/release/nnue-tools convert data/val.bin
 ../training/binpack_tool/binpack_tool dump $B/train_sf.binpack | target/release/nnue-tools convert data/train-unshuffled.bin
-target/release/nnue-tools shuffle data/train-unshuffled.bin data/train.bin 20261002
+target/release/nnue-tools shuffle data/train.bin 20261002 data/train-unshuffled.bin
 target/release/nnue-tools fit-k data/train.bin            # K for the trainer's eval scale (277.7 → SCALE 280)
 ```
 
 `convert` checks every row: the stored score and result, relative to the side to move, must equal
 the dump's.
+
+`shuffle OUT SEED IN...` shuffles all its inputs' records together, so a data mix is one shuffle of
+several converted files (bullet's loader reads several files one after another, unshuffled). Inputs
+that fit in the memory budget (`--budget-mib`, default 6144) are shuffled in memory, with the same
+permutation for a given seed as the original in-memory shuffle. Larger inputs go through bucket
+files under `--scratch` (default: OUT's directory; never `/tmp`, a 12 GB tmpfs): peak memory is
+about 0.8 × the budget, and the disk needs about twice the output until the buckets are consumed.
 
 `binpack_tool` is the pipeline's data tool. It's built against nnue-pytorch's GPL headers, but it
 only reads data and isn't part of this repo.

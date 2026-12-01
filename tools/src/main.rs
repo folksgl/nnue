@@ -10,7 +10,9 @@ use std::process::ExitCode;
 
 const USAGE: &str = "\
 nnue-tools convert OUT.bin < dump.tsv        binpack_tool dump rows → bulletformat records
-nnue-tools shuffle IN.bin OUT.bin SEED       full in-memory shuffle
+nnue-tools shuffle OUT.bin SEED IN.bin... [--budget-mib N] [--scratch DIR]
+           shuffle the inputs' records together in bounded memory (default 6144 MiB; bucket
+           files go under --scratch, default OUT's directory, never /tmp)
 nnue-tools fit-k DATA.bin [LIMIT]            sigmoid scale that best predicts game results
 nnue-tools random-net OUT.vynn SEED          a valid random net, for testing the checks
 nnue-tools export RAW.bin OUT.vynn           quantize bullet's raw.bin into a net file
@@ -35,9 +37,32 @@ fn run(args: &[String]) -> Result<bool, String> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     match a.as_slice() {
         ["convert", out] => prep::convert(out).map(|()| true).map_err(s),
-        ["shuffle", input, out, seed] => {
+        ["shuffle", out, seed, rest @ ..] => {
             let seed = seed.parse().map_err(|_| "bad seed")?;
-            prep::shuffle(input, out, seed).map(|()| true).map_err(s)
+            let split = rest
+                .iter()
+                .position(|r| r.starts_with("--"))
+                .unwrap_or(rest.len());
+            let inputs = &rest[..split];
+            if inputs.is_empty() {
+                return Err(USAGE.to_string());
+            }
+            let f = flags(&args[3 + split..])?;
+            let budget = f
+                .get("budget-mib")
+                .map_or(Ok(prep::SHUFFLE_BUDGET >> 20), |v| v.parse::<u64>())
+                .map_err(|_| "bad --budget-mib")?
+                << 20;
+            let scratch = f
+                .get("scratch")
+                .cloned()
+                .unwrap_or_else(|| match std::path::Path::new(out).parent() {
+                    Some(p) if !p.as_os_str().is_empty() => p.display().to_string(),
+                    _ => ".".to_string(),
+                });
+            prep::shuffle(inputs, out, seed, budget, &scratch)
+                .map(|()| true)
+                .map_err(s)
         }
         ["fit-k", data, rest @ ..] => {
             let limit = rest
