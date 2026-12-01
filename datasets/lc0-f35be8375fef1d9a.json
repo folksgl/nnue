@@ -1,0 +1,91 @@
+{
+ "kind": "source",
+ "id": "lc0-f35be8375fef1d9a",
+ "description": "Leela Chess Zero T80/T91 training-game positions, scored from Leela's W/L: the curation pipeline's binpack f35be8375fef1d9a, converted, shuffled, and split into a training file and a 1,000,000-position holdout. `data` and `labels` go into a release's PROVENANCE.json verbatim.",
+ "data": {
+  "origin": "Leela Chess Zero training data (storage.lczero.org/files/training_data/), runs test80 and test91, until 2026-10-01",
+  "license": "ODbL 1.0 (database) / DbCL 1.0 (contents)",
+  "pipeline": {
+   "project": "Voyager NNUE curation pipeline (~/chess/training, AWS us-east-2)",
+   "profile": "lc0",
+   "keys": {
+    "lichess_select": "bebb51ac7b7edcbc",
+    "lichess_emit": "a1968b573f61c8f4",
+    "manifest": "3581bc6c87ce31fd",
+    "decode": "b633c1efd72499fd",
+    "labels": "sf19-b2497913-h16-t1-eq1",
+    "pilot_run": "lc0cal-0f3fed6a2ec1",
+    "pilot_report": "3e6cd6a45f16d72a",
+    "pool": "e530c714351e5a37",
+    "main_run": "lc0-9b4ec395e937",
+    "curate": "2442d36a9a8c6022",
+    "emit": "b872aee6a062feec",
+    "binpack": "f35be8375fef1d9a"
+   },
+   "sources": {
+    "test80": {
+     "target_positions": 1100000000
+    },
+    "test91": {
+     "target_positions": 400000000
+    }
+   },
+   "rescore": {
+    "rescorer_commit": "a69c7fb1f2aefce9a8f22e6fa867e466c1d3687e",
+    "syzygy": "3-4-5",
+    "best_score": true,
+    "best_move": true,
+    "deblunder": true,
+    "deblunder_threshold": 0.1,
+    "deblunder_width": 0.03
+   },
+   "filter": {
+    "m1": 40,
+    "native": {
+     "kld_max": 1.5,
+     "q_st_max": null,
+     "reject_offpolicy": true,
+     "repair_max": 0.2,
+     "rq_bq_max": 0.15,
+     "visits_min": null
+    },
+    "score_limit": 3000,
+    "score_map": "wdl_cp"
+   }
+  },
+  "binpacks": {
+   "train_lc0.binpack": {
+    "bytes": 8443766767,
+    "entries": 405198758,
+    "sha256": "02599548e4057dd5eeb4d182d139ea4d90b688ab2f1527e5706e4920429517f8"
+   }
+  },
+  "conversion": "binpack_tool dump (a data tool built against nnue-pytorch's data_loader headers, GPL-3.0; not distributed) -> nnue-tools convert -> nnue-tools shuffle (seed 20261201) -> the last 1,000,000 records held out as data/lc0-val.bin (a position-level holdout: positions from the same game can fall on both sides)",
+  "train_positions": 404198758,
+  "val_positions": 1000000
+ },
+ "labels": {
+  "engine": "Leela Chess Zero: the search values (W/L) recorded in its test80/test91 training data, rescored by the lczero rescorer (Syzygy 3-5, deblunder; commit in data.pipeline.rescore)",
+  "score": "Stockfish-normalised centipawns derived from Leela's W/L (curation spec score_map wdl_cp), side to move; results are the training games' outcomes",
+  "filter_engine": "Stockfish 19 (bench 2497913) static and depth-1 evaluations, used only for the M1 filter (m1 40); none of its scores are labels",
+  "fit_k": "114.6 on 5M training positions (lichess set: 277.7): Leela's scores track its self-play results more closely than human games track Stockfish's",
+  "note": "Scores come from another engine (Leela Chess Zero) and import its biases (D-43). No Leela or Stockfish code, net or trainer output is used."
+ },
+ "converted": {
+  "unshuffled": {
+   "path": "data/scratch/lc0-unshuffled.bin",
+   "records": 405198758,
+   "sha256": "4c978bbba27be6cbe8ff7254508f9608c8620fd542ae06c2949c62a3326fbd8d"
+  },
+  "train": {
+   "path": "data/lc0.bin",
+   "records": 404198758,
+   "sha256": "f3a256b5cd7bf66f5cd1a204e22c6155b1b56a5c225596470b74c5756049a217"
+  },
+  "val": {
+   "path": "data/lc0-val.bin",
+   "records": 1000000,
+   "sha256": "9fc377fb7d84d2e933584804d635e46514babb3b22c07871e4c8c733baacde20"
+  }
+ }
+}

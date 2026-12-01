@@ -1,0 +1,22 @@
+{
+ "kind": "mix",
+ "id": "sf-lc0",
+ "description": "The lichess (Stockfish 19 labels) and LC0 (Leela scores) training files shuffled together: N2's mixed recipe (v2m).",
+ "sources": [
+  "datasets/lichess-12f0c71a908c9626.json",
+  "datasets/lc0-f35be8375fef1d9a.json"
+ ],
+ "shuffle": {
+  "tool": "nnue-tools shuffle data/sf-lc0.bin 20261202 data/train.bin data/lc0.bin",
+  "seed": 20261202,
+  "inputs": {
+   "data/train.bin": 79090556,
+   "data/lc0.bin": 404198758
+  }
+ },
+ "file": {
+  "path": "data/sf-lc0.bin",
+  "records": 483289314,
+  "sha256": "3148e354fe759ba28aaab0b085112ac01bc2984932b814f34c202ebfbf4e627b"
+ }
+}
