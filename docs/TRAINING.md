@@ -29,6 +29,24 @@ about 0.8 × the budget, and the disk needs about twice the output until the buc
 `binpack_tool` is the pipeline's data tool. It's built against nnue-pytorch's GPL headers, but it
 only reads data and isn't part of this repo.
 
+### Self-play data (OpenBench DATAGEN)
+
+`ob pgns ID` (voyager-rs `tools/openbench-aws/`) fetches a finished DATAGEN workload's archive into
+`data/pgns/ID.pgn.tar`: a tar of `.pgn.bz2` members whose moves carry COMPACT `{score/depth}`
+comments, each the mover's search score in pawns. `pgn` turns them into records:
+
+```bash
+tar -xOf data/pgns/ID.pgn.tar | bzcat | target/release/nnue-tools pgn data/sp/ID.bin \
+    --val data/sp/ID-val.bin --report data/sp/ID-report.json
+```
+
+Each scored move gives the position before it, the score in centipawns and the game's result,
+both from the side to move's view. It drops positions with no score or a mate score, with
+|score| > 3000, in check, or whose move is a capture or a promotion, and skips unfinished games.
+Every 100th finished game (`--val-every`) goes to the holdout. The JSON report counts games,
+positions, rejections by reason, results and piece counts. `fit-k` on self-play data comes out
+far below the lichess set's 278: as with Leela's data, the results track the scores closely.
+
 ## 2. Train (bullet, CUDA)
 
 There's no system CUDA toolkit. `CUDA_PATH` points at NVIDIA's runtime wheels, installed with

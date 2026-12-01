@@ -10,6 +10,35 @@ use bulletformat::ChessBoard;
 
 use crate::data::{RECORD, Rng, read_boards, write_boards};
 
+/// One training record from a FEN and its score and result, both from the side to move's view
+/// (result −1 / 0 / +1). The record is checked: its stored stm-relative score and result must
+/// equal the input's. Shared by `convert` and `pgn`.
+pub fn record(fen: &str, score: i16, result: i8) -> Result<ChessBoard, String> {
+    if !(-1..=1).contains(&result) {
+        return Err("result outside -1..=1".into());
+    }
+    let white = match fen.split_whitespace().nth(1) {
+        Some("w") => true,
+        Some("b") => false,
+        _ => return Err("side to move".into()),
+    };
+    // bulletformat's text form is White-relative: score in cp, result 1.0 / 0.5 / 0.0.
+    let (ws, wr) = if white {
+        (score, result)
+    } else {
+        (-score, -result)
+    };
+    let text = format!(
+        "{fen} | {ws} | {}",
+        ["0.0", "0.5", "1.0"][(wr + 1) as usize]
+    );
+    let board: ChessBoard = text.parse()?;
+    if board.score != score || i16::from(board.result) != i16::from(result) + 1 {
+        return Err("stored score/result disagree with the input".into());
+    }
+    Ok(board)
+}
+
 /// `convert OUT.bin < dump.tsv`: reads `binpack_tool dump` rows (`fen \t move \t score \t ply \t
 /// result`, score and result from the side to move's view) and writes bulletformat records.
 /// Every row is checked: the stored stm-relative score and result must equal the input's.
@@ -35,28 +64,7 @@ pub fn convert(out: &str) -> io::Result<()> {
         };
         let score: i16 = score.parse().map_err(|_| bad("score"))?;
         let result: i8 = result.parse().map_err(|_| bad("result"))?;
-        if !(-1..=1).contains(&result) {
-            return Err(bad("result outside -1..=1"));
-        }
-        let white = match fen.split_whitespace().nth(1) {
-            Some("w") => true,
-            Some("b") => false,
-            _ => return Err(bad("side to move")),
-        };
-        // bulletformat's text form is White-relative: score in cp, result 1.0 / 0.5 / 0.0.
-        let (ws, wr) = if white {
-            (score, result)
-        } else {
-            (-score, -result)
-        };
-        let text = format!(
-            "{fen} | {ws} | {}",
-            ["0.0", "0.5", "1.0"][(wr + 1) as usize]
-        );
-        let board: ChessBoard = text.parse().map_err(|e: String| bad(&e))?;
-        if board.score != score || i16::from(board.result) != i16::from(result) + 1 {
-            return Err(bad("stored score/result disagree with the input"));
-        }
+        let board = record(fen, score, result).map_err(|e| bad(&e))?;
         wdl[usize::from(board.result)] += 1;
         batch.push(board);
         if batch.len() == batch.capacity() {

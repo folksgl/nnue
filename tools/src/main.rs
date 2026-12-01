@@ -3,6 +3,7 @@
 mod check;
 mod data;
 mod float;
+mod pgn;
 mod prep;
 mod release;
 
@@ -13,6 +14,8 @@ nnue-tools convert OUT.bin < dump.tsv        binpack_tool dump rows → bulletfo
 nnue-tools shuffle OUT.bin SEED IN.bin... [--budget-mib N] [--scratch DIR]
            shuffle the inputs' records together in bounded memory (default 6144 MiB; bucket
            files go under --scratch, default OUT's directory, never /tmp)
+nnue-tools pgn OUT.bin [--val VAL.bin] [--val-every 100] [--report REPORT.json] < games.pgn
+           OpenBench DATAGEN PGNs (COMPACT {score/depth} comments) → bulletformat records
 nnue-tools fit-k DATA.bin [LIMIT]            sigmoid scale that best predicts game results
 nnue-tools random-net OUT.vynn SEED          a valid random net, for testing the checks
 nnue-tools export RAW.bin OUT.vynn           quantize bullet's raw.bin into a net file
@@ -64,6 +67,21 @@ fn run(args: &[String]) -> Result<bool, String> {
             prep::shuffle(inputs, out, seed, budget, &scratch)
                 .map(|()| true)
                 .map_err(s)
+        }
+        ["pgn", out, ..] => {
+            let f = flags(&args[2..])?;
+            let every = f
+                .get("val-every")
+                .map_or(Ok(100), |v| v.parse::<u64>())
+                .map_err(|_| "bad --val-every")?;
+            pgn::convert(
+                out,
+                f.get("val").map(String::as_str),
+                every,
+                f.get("report").map(String::as_str),
+            )
+            .map(|()| true)
+            .map_err(s)
         }
         ["fit-k", data, rest @ ..] => {
             let limit = rest
