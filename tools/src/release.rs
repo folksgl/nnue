@@ -113,6 +113,33 @@ fn bullet_commit() -> io::Result<String> {
         .ok_or_else(|| other("bullet commit not found in trainer/Cargo.lock"))
 }
 
+/// The net's arch id (from its header), a description, and the first crate version that reads it.
+fn net_architecture(bytes: &[u8]) -> io::Result<(u32, String, &'static str)> {
+    let id = bytes
+        .get(8..12)
+        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .ok_or_else(|| other("net is shorter than its header"))?;
+    let tail =
+        "-> 512) x 2 perspectives -> SCReLU -> 1 x 8 material buckets; QA 255, QB 64, SCALE 280";
+    match id {
+        1 => Ok((
+            1,
+            format!("(768 inputs, horizontally mirrored, no king buckets {tail}"),
+            "0.1.0",
+        )),
+        2 => Ok((
+            2,
+            format!(
+                "(768 inputs x 8 king buckets, horizontally mirrored; bucket layout over the \
+                 mirrored half-board by rank, file pairs a/h b/g c/f d/e: {:?} {tail}",
+                voyager_nnue::KING_BUCKET_LAYOUT
+            ),
+            "0.2.0",
+        )),
+        _ => Err(other(format!("unknown arch id {id}"))),
+    }
+}
+
 fn crate_version() -> io::Result<String> {
     let toml = std::fs::read_to_string("crates/voyager-nnue/Cargo.toml")?;
     toml.lines()
@@ -314,17 +341,18 @@ pub fn release(a: &ReleaseArgs) -> io::Result<bool> {
         dir.join("test_vectors.tsv").to_str().expect("utf-8"),
     )?;
 
+    let (arch_id, architecture, min_crate) = net_architecture(&bytes)?;
     let mut provenance = json!({
         "net": {
             "file": net_name,
             "sha256": sha256_hex(&bytes),
             "bytes": bytes.len(),
             "format_version": 1,
-            "arch_id": 1,
+            "arch_id": arch_id,
             "license": "MIT OR Apache-2.0",
-            "architecture": "(768 inputs, horizontally mirrored, no king buckets -> 512) x 2 perspectives -> SCReLU -> 1 x 8 material buckets; QA 255, QB 64, SCALE 280",
+            "architecture": architecture,
         },
-        "crate": { "name": "voyager-nnue", "version": crate_version()? },
+        "crate": { "name": "voyager-nnue", "version": crate_version()?, "reads_this_net_from": min_crate },
         "source": { "project": "voyager-nnue workspace (~/chess/nnue)", "commit": commit },
         "trainer": {
             "name": "bullet",

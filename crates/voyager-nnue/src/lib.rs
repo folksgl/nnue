@@ -4,14 +4,18 @@
 //! the forward pass. The engine owns accumulator storage, the choice of which features a move
 //! changes, and when to refresh rather than update.
 //!
-//! # Architecture (format 1, arch 1)
+//! # Architecture (format 1, arch 2)
 //!
 //! - Inputs: 768 = 2 relative colours × 6 piece kinds × 64 squares, seen from each perspective,
-//!   mirrored horizontally when that perspective's king is on files e–h. No king buckets.
-//! - Feature transformer: 768 → 512, i16, shared by both perspectives (QA = 255).
+//!   mirrored horizontally when that perspective's king is on files e–h, in one of 8 king buckets
+//!   ([`KING_BUCKET_LAYOUT`]) chosen by that perspective's king: 6,144 features in all.
+//! - Feature transformer: 6,144 → 512, i16, shared by both perspectives (QA = 255).
 //! - Activation: SCReLU, `clamp(x, 0, QA)²`.
 //! - Output: `[side to move | other side]` (1,024) → 1, eight buckets by piece count (QB = 64).
 //! - Result: centipawns from the side to move's point of view (SCALE = 280).
+//!
+//! Arch-1 files (crate 0.1.0: the same net with no king buckets) still load. Their feature
+//! transformer is copied into every bucket, so they evaluate bit-identically to 0.1.0.
 //!
 //! # Determinism
 //!
@@ -29,8 +33,33 @@ mod simd;
 
 pub use network::{Error, Network, encode};
 
-/// Number of input features per perspective.
+/// Number of piece-square input features in one king bucket.
 pub const INPUTS: usize = 768;
+/// Number of king buckets.
+pub const KING_BUCKETS: usize = 8;
+/// Number of feature-transformer rows: [`INPUTS`] per king bucket.
+pub const FEATURES: usize = INPUTS * KING_BUCKETS;
+/// The king bucket of each square of the mirrored half-board, indexed `rank * 4 + file`, where
+/// `file` 0–3 stands for the file pairs a/h, b/g, c/f and d/e. Ranks are the perspective's own:
+/// rank 0 is its back rank.
+///
+/// | | a/h | b/g | c/f | d/e |
+/// |---|---|---|---|---|
+/// | rank 1 | 0 | 1 | 2 | 3 |
+/// | rank 2 | 4 | 4 | 5 | 5 |
+/// | rank 3 | 6 | 6 | 6 | 6 |
+/// | ranks 4–8 | 7 | 7 | 7 | 7 |
+#[rustfmt::skip]
+pub const KING_BUCKET_LAYOUT: [u8; 32] = [
+    0, 1, 2, 3,
+    4, 4, 5, 5,
+    6, 6, 6, 6,
+    7, 7, 7, 7,
+    7, 7, 7, 7,
+    7, 7, 7, 7,
+    7, 7, 7, 7,
+    7, 7, 7, 7,
+];
 /// Width of one perspective's accumulator.
 pub const HIDDEN: usize = 512;
 /// Number of output buckets, selected by piece count.
@@ -133,34 +162,61 @@ const fn mirrored(king_square: u8) -> bool {
     king_square & 7 >= 4
 }
 
+/// `square` seen from `perspective`: ranks flipped for Black.
+#[inline]
+const fn relative(perspective: Color, square: u8) -> u8 {
+    match perspective {
+        Color::White => square & 63,
+        Color::Black => (square ^ 56) & 63,
+    }
+}
+
+/// The bucket of a king on `relative_square` (already flipped to its perspective).
+#[inline]
+const fn bucket_of(relative_square: u8) -> usize {
+    let file = relative_square & 7;
+    let half = if file >= 4 { 7 - file } else { file };
+    KING_BUCKET_LAYOUT[((relative_square >> 3) * 4 + half) as usize] as usize
+}
+
+/// The king bucket of `perspective` when its king is on `king_square`, from
+/// [`KING_BUCKET_LAYOUT`].
+#[inline]
+#[must_use]
+pub const fn king_bucket(perspective: Color, king_square: u8) -> usize {
+    bucket_of(relative(perspective, king_square))
+}
+
 /// The feature index of `piece` on `square`, seen from `perspective`, whose king is on
 /// `king_square`. Squares are little-endian rank-file: a1 = 0, h1 = 7, h8 = 63.
 ///
 /// The board is flipped vertically for Black and mirrored horizontally when the perspective's
-/// king is on files e–h, so the result is always in `0..INPUTS`.
+/// king is on files e–h. The result is `king_bucket * INPUTS` plus the piece-square index, so it
+/// is always in `0..FEATURES`.
 #[inline]
 #[must_use]
 pub fn feature_index(perspective: Color, piece: Piece, square: u8, king_square: u8) -> usize {
     debug_assert!(square < 64 && king_square < 64);
-    let flip = if perspective == Color::Black { 56 } else { 0 };
-    let mut sq = (square ^ flip) & 63;
-    if mirrored(king_square ^ flip) {
+    let king = relative(perspective, king_square);
+    let mut sq = relative(perspective, square);
+    if mirrored(king) {
         sq ^= 7;
     }
-    let relative = usize::from(piece.color() != perspective);
-    relative * 384 + piece.kind() as usize * 64 + sq as usize
+    let colour = usize::from(piece.color() != perspective);
+    bucket_of(king) * INPUTS + colour * 384 + piece.kind() as usize * 64 + sq as usize
 }
 
 /// Does `perspective`'s king moving from `from` to `to` invalidate that perspective's
-/// accumulator? True exactly when the move crosses between files a–d and e–h.
+/// accumulator? True exactly when the move crosses between files a–d and e–h or changes the
+/// king's bucket.
 ///
 /// Only the moving side's own perspective is affected; the other perspective can always be
 /// updated incrementally.
 #[inline]
 #[must_use]
 pub fn needs_refresh(perspective: Color, from: u8, to: u8) -> bool {
-    let _ = perspective;
-    mirrored(from) != mirrored(to)
+    let (from, to) = (relative(perspective, from), relative(perspective, to));
+    mirrored(from) != mirrored(to) || bucket_of(from) != bucket_of(to)
 }
 
 /// The compiled instruction path: `"avx512"`, `"avx2"` or `"scalar"`.

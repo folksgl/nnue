@@ -17,7 +17,7 @@ nnue-tools shuffle OUT.bin SEED IN.bin... [--budget-mib N] [--scratch DIR]
 nnue-tools pgn OUT.bin [--val VAL.bin] [--val-every 100] [--report REPORT.json] < games.pgn
            OpenBench DATAGEN PGNs (COMPACT {score/depth} comments) → bulletformat records
 nnue-tools fit-k DATA.bin [LIMIT]            sigmoid scale that best predicts game results
-nnue-tools random-net OUT.vynn SEED          a valid random net, for testing the checks
+nnue-tools random-net OUT.vynn SEED [--arch 2|1]  a valid random net, for testing the checks
 nnue-tools export RAW.bin OUT.vynn           quantize bullet's raw.bin into a net file
 nnue-tools eval-val RAW.bin VAL.bin [--net NET.vynn] [--limit N] [--wdl F] [--eval-scale F]
 nnue-tools check NET.vynn [--val VAL.bin] [--games N] [--plies N] [--symmetry N] [--seed N]
@@ -90,9 +90,15 @@ fn run(args: &[String]) -> Result<bool, String> {
                 .map_err(|_| "bad limit")?;
             prep::fit_k(data, limit).map(|()| true).map_err(s)
         }
-        ["random-net", out, seed] => {
+        ["random-net", out, seed, ..] => {
             let seed: u64 = seed.parse().map_err(|_| "bad seed")?;
-            let bytes = random_net(seed)?;
+            let f = flags(&args[3..])?;
+            let rows = match f.get("arch").map_or("2", String::as_str) {
+                "1" => voyager_nnue::INPUTS,
+                "2" => voyager_nnue::FEATURES,
+                _ => return Err("bad --arch: 1 or 2".to_string()),
+            };
+            let bytes = random_net(seed, rows)?;
             std::fs::write(out, bytes).map(|()| true).map_err(s)
         }
         ["export", raw, out] => float::export(raw, out).map(|()| true).map_err(s),
@@ -157,16 +163,17 @@ fn run(args: &[String]) -> Result<bool, String> {
     }
 }
 
-/// Random but valid parameters: |bias| ≤ 1000, |ft weight| ≤ 900, |out weight| ≤ 128.
-fn random_net(seed: u64) -> Result<Vec<u8>, String> {
-    use voyager_nnue::{HIDDEN, INPUTS, OUTPUT_BUCKETS};
+/// Random but valid parameters with `rows` feature-transformer rows (`INPUTS` for arch 1,
+/// `FEATURES` for arch 2): |bias| ≤ 1000, |ft weight| ≤ 900, |out weight| ≤ 128.
+fn random_net(seed: u64, rows: usize) -> Result<Vec<u8>, String> {
+    use voyager_nnue::{HIDDEN, OUTPUT_BUCKETS};
     let mut rng = data::Rng(seed | 1);
     let mut ints = |n: usize, m: i64| -> Vec<i64> {
         (0..n)
             .map(|_| (rng.next() % (2 * m as u64 + 1)) as i64 - m)
             .collect()
     };
-    let ft_w: Vec<i16> = ints(INPUTS * HIDDEN, 900)
+    let ft_w: Vec<i16> = ints(rows * HIDDEN, 900)
         .into_iter()
         .map(|v| v as i16)
         .collect();
