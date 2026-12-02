@@ -6,21 +6,26 @@ storage, which features a move changes, and when to refresh.
 
 Licensed under MIT OR Apache-2.0. No dependencies.
 
-## Architecture (format 1, arch 1)
+## Architecture (format 1, arch 2)
 
 | | |
 |---|---|
-| Inputs | 768 per perspective: 2 relative colours × 6 kinds × 64 squares; ranks flipped for Black; files mirrored when that perspective's king is on e–h. No king buckets. |
-| Feature transformer | 768 → 512, i16, shared by both perspectives (QA = 255) |
+| Inputs | 768 per king bucket and perspective: 2 relative colours × 6 kinds × 64 squares; ranks flipped for Black; files mirrored when that perspective's king is on e–h |
+| King buckets | 8, chosen by the perspective's own king on the mirrored half-board ([`KING_BUCKET_LAYOUT`]): one per back-rank file pair (a/h, b/g, c/f, d/e), two on the second rank (a–b, c–d), one for the third rank, one for ranks 4–8 |
+| Feature transformer | 6,144 → 512, i16, shared by both perspectives (QA = 255) |
 | Activation | SCReLU, `clamp(x, 0, 255)²` |
 | Output | 1,024 → 1, 8 buckets by `(piece_count − 2) / 4` (QB = 64) |
 | Result | centipawns, side to move's point of view (SCALE = 280) |
 | Accumulator | 1,024 bytes per perspective, 64-byte aligned, `Copy`, no heap |
-| Net file | 803,896 bytes |
+| Net file | 6,308,920 bytes |
 
-Refreshes: [`needs_refresh`] is true only when a king crosses between files a–d and e–h, so
-kingside castling never refreshes and queenside castling does. `evaluate` needs only the piece
-count.
+Refreshes: [`needs_refresh`] is true when a king crosses between files a–d and e–h or changes
+bucket, for that king's own perspective only. Castling on either side refreshes. `evaluate` needs
+only the piece count.
+
+**Arch-1 nets** (crate 0.1.0: the same net without king buckets, 803,896 bytes) still load. Their
+feature transformer is copied into every bucket, so they evaluate bit-identically to 0.1.0.
+`encode` writes an arch-1 file when given 768 rows of weights.
 
 ## Encodings
 

@@ -28,13 +28,18 @@ struct Params {
     out_b: Vec<i32>,
 }
 
-/// Random parameters that satisfy the loader's range checks: 1,000 + 32 · 900 < 32,767.
+/// Random arch-2 parameters that satisfy the loader's range checks: 1,000 + 32 · 900 < 32,767.
 fn random_params(seed: u64) -> Params {
+    random_params_rows(seed, FEATURES)
+}
+
+/// Random parameters with `rows` feature-transformer rows (`INPUTS` for an arch-1 net).
+fn random_params_rows(seed: u64, rows: usize) -> Params {
     let mut rng = Rng(seed | 1);
     let mut ints =
         |n: usize, lo: i64, hi: i64| -> Vec<i64> { (0..n).map(|_| rng.range(lo, hi)).collect() };
     Params {
-        ft_w: ints(INPUTS * HIDDEN, -900, 900)
+        ft_w: ints(rows * HIDDEN, -900, 900)
             .into_iter()
             .map(|v| v as i16)
             .collect(),
@@ -141,8 +146,28 @@ fn sizes_and_traits() {
     send_sync::<Network>();
     assert_eq!(Accumulator::SIZE_BYTES, 1024);
     assert_eq!(core::mem::align_of::<Accumulator>(), 64);
-    assert_eq!(Network::FILE_SIZE, 803_896);
+    assert_eq!(Network::FILE_SIZE, 6_308_920);
+    assert_eq!(Network::ARCH1_FILE_SIZE, 803_896);
     assert_eq!(random_bytes(1).len(), Network::FILE_SIZE);
+    assert_eq!(FEATURES, INPUTS * KING_BUCKETS);
+}
+
+#[test]
+fn king_bucket_layout() {
+    // White's back rank: one bucket per file pair, mirrored.
+    let rank1: Vec<usize> = (0..8).map(|sq| king_bucket(W, sq)).collect();
+    assert_eq!(rank1, [0, 1, 2, 3, 3, 2, 1, 0]);
+    let rank2: Vec<usize> = (8..16).map(|sq| king_bucket(W, sq)).collect();
+    assert_eq!(rank2, [4, 4, 5, 5, 5, 5, 4, 4]);
+    assert!((16..24).all(|sq| king_bucket(W, sq) == 6));
+    assert!((24..64).all(|sq| king_bucket(W, sq) == 7));
+    // Black counts ranks from its own side.
+    assert_eq!(king_bucket(B, 60), 3, "e8 is Black's e1");
+    assert_eq!(king_bucket(B, 62), 1, "g8 is Black's g1");
+    assert_eq!(king_bucket(B, 0), 7, "a1 is Black's eighth rank");
+    for sq in 0..64u8 {
+        assert_eq!(king_bucket(W, sq), king_bucket(B, sq ^ 56));
+    }
 }
 
 #[test]
@@ -162,21 +187,33 @@ fn encodings_match_voyager() {
 #[test]
 fn feature_index_layout() {
     use PieceKind::*;
-    // White perspective, king on e1 (mirrored): a1 maps to h1.
-    assert_eq!(feature_index(W, p(W, Pawn), 0, 4), 7);
-    // King on d1: no mirroring.
-    assert_eq!(feature_index(W, p(W, Pawn), 0, 3), 0);
-    // Enemy pieces start at 384; kind blocks are 64 wide.
-    assert_eq!(feature_index(W, p(B, Queen), 63, 3), 384 + 4 * 64 + 63);
-    // Black perspective flips ranks: black's own king on e8 is relative square e1, mirrored → d1.
-    assert_eq!(feature_index(B, p(B, King), 60, 60), 5 * 64 + 3);
-    let mut seen = vec![false; INPUTS];
+    // White perspective, king on e1 (bucket 3, mirrored): a1 maps to h1.
+    assert_eq!(feature_index(W, p(W, Pawn), 0, 4), 3 * INPUTS + 7);
+    // King on d1: bucket 3, no mirroring.
+    assert_eq!(feature_index(W, p(W, Pawn), 0, 3), 3 * INPUTS);
+    // King on a1: bucket 0.
+    assert_eq!(feature_index(W, p(W, Pawn), 8, 0), 8);
+    // Enemy pieces start at 384 within the bucket; kind blocks are 64 wide.
+    assert_eq!(
+        feature_index(W, p(B, Queen), 63, 3),
+        3 * INPUTS + 384 + 4 * 64 + 63
+    );
+    // King on e5: bucket 7, mirrored.
+    assert_eq!(feature_index(W, p(W, Knight), 1, 36), 7 * INPUTS + 64 + 6);
+    // Black perspective flips ranks: black's own king on e8 is relative square e1 (bucket 3),
+    // mirrored → d1.
+    assert_eq!(
+        feature_index(B, p(B, King), 60, 60),
+        3 * INPUTS + 5 * 64 + 3
+    );
+    let mut seen = vec![false; FEATURES];
     for persp in [W, B] {
         for pc in (0..12).map(|i| p(if i < 6 { W } else { B }, PieceKind::ALL[i % 6])) {
             for sq in 0..64 {
-                for ksq in [0u8, 3, 4, 7, 56, 63] {
+                for ksq in 0..64u8 {
                     let f = feature_index(persp, pc, sq, ksq);
-                    assert!(f < INPUTS);
+                    assert!(f < FEATURES);
+                    assert_eq!(f / INPUTS, king_bucket(persp, ksq));
                     seen[f] = true;
                 }
             }
@@ -203,18 +240,59 @@ fn feature_index_colour_symmetric() {
 
 #[test]
 fn refresh_rules() {
-    assert!(!needs_refresh(W, 4, 6), "O-O (e1g1) keeps the mirror");
+    // Castling refreshes exactly because the king changes bucket (and, queenside, mirror half).
+    assert!(needs_refresh(W, 4, 6), "O-O (e1g1): bucket 3 → 1");
     assert!(
         needs_refresh(W, 4, 2),
-        "O-O-O (e1c1) crosses to the queen side"
+        "O-O-O (e1c1): crosses and bucket 3 → 2"
     );
+    assert!(needs_refresh(B, 60, 62), "O-O (e8g8) for Black");
     assert!(needs_refresh(B, 59, 60), "d8e8 crosses");
-    assert!(!needs_refresh(B, 60, 52), "e8e7 stays");
-    for from in 0..64u8 {
-        for to in 0..64u8 {
-            let crosses = (from & 7 >= 4) != (to & 7 >= 4);
-            assert_eq!(needs_refresh(W, from, to), crosses);
-            assert_eq!(needs_refresh(B, from, to), crosses);
+    assert!(needs_refresh(B, 60, 52), "e8e7: bucket 3 → 5");
+    assert!(needs_refresh(W, 6, 7), "g1h1: bucket 1 → 0");
+    assert!(
+        !needs_refresh(W, 14, 15),
+        "g2h2 stays in bucket 4 on the king side"
+    );
+    assert!(
+        !needs_refresh(W, 34, 43),
+        "c5d6 stays in bucket 7, queen side"
+    );
+    assert!(
+        !needs_refresh(B, 26, 35),
+        "c4d5 is Black's c5d4: bucket 7, queen side"
+    );
+    assert!(
+        needs_refresh(B, 50, 42),
+        "c7c6 is Black's c2c3: bucket 5 → 6"
+    );
+    for persp in [W, B] {
+        for from in 0..64u8 {
+            for to in 0..64u8 {
+                let crosses = (from & 7 >= 4) != (to & 7 >= 4);
+                let rebucket = king_bucket(persp, from) != king_bucket(persp, to);
+                assert_eq!(needs_refresh(persp, from, to), crosses || rebucket);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_refresh_is_needed_exactly_when_the_rows_change() {
+    // A king move needs a refresh iff some piece's feature index changes with it.
+    let pieces = startpos();
+    for persp in [W, B] {
+        for from in 0..64u8 {
+            for to in 0..64u8 {
+                let moved = pieces.iter().any(|&(pc, sq)| {
+                    feature_index(persp, pc, sq, from) != feature_index(persp, pc, sq, to)
+                });
+                assert_eq!(
+                    needs_refresh(persp, from, to),
+                    moved,
+                    "{persp:?} {from}→{to}"
+                );
+            }
         }
     }
 }
@@ -235,12 +313,65 @@ fn encode_round_trips() {
     let net = Network::from_bytes(&bytes).unwrap();
     let p = random_params(7);
     assert_eq!(net.ft_bias()[..], p.ft_b[..]);
-    assert_eq!(net.ft_row(INPUTS - 1)[..], p.ft_w[(INPUTS - 1) * HIDDEN..]);
+    assert_eq!(
+        net.ft_row(FEATURES - 1)[..],
+        p.ft_w[(FEATURES - 1) * HIDDEN..]
+    );
+    assert_eq!(
+        net.ft_row(INPUTS)[..],
+        p.ft_w[INPUTS * HIDDEN..(INPUTS + 1) * HIDDEN]
+    );
     let (us, them) = net.out_weights(OUTPUT_BUCKETS - 1);
     let last = &p.out_w[(OUTPUT_BUCKETS - 1) * 2 * HIDDEN..];
     assert_eq!(us[..], last[..HIDDEN]);
     assert_eq!(them[..], last[HIDDEN..]);
     assert_eq!(net.out_bias(3), p.out_b[3]);
+}
+
+#[test]
+fn arch1_files_load_into_every_bucket() {
+    let p = random_params_rows(31, INPUTS);
+    let bytes = encode(&p.ft_w, &p.ft_b, &p.out_w, &p.out_b).unwrap();
+    assert_eq!(bytes.len(), Network::ARCH1_FILE_SIZE);
+    assert_eq!(bytes[8..12], 1u32.to_le_bytes(), "arch id 1");
+    let net = Network::from_bytes(&bytes).unwrap();
+    for bucket in 0..KING_BUCKETS {
+        for f in [0, 1, 383, 384, INPUTS - 1] {
+            assert_eq!(
+                net.ft_row(bucket * INPUTS + f)[..],
+                p.ft_w[f * HIDDEN..(f + 1) * HIDDEN]
+            );
+        }
+    }
+    let mut truncated = bytes.clone();
+    truncated.pop();
+    assert!(Network::from_bytes(&truncated).is_err());
+}
+
+/// An arch-1 net under this crate accumulates exactly what crate 0.1.0 did: 0.1.0's feature index
+/// is today's modulo `INPUTS`, over a single bucket of rows.
+#[test]
+fn arch1_nets_evaluate_as_crate_0_1_0() {
+    let p = random_params_rows(37, INPUTS);
+    let net = Network::from_bytes(&encode(&p.ft_w, &p.ft_b, &p.out_w, &p.out_b).unwrap()).unwrap();
+    let mut rng = Rng(41);
+    for _ in 0..300 {
+        let n = rng.below(31);
+        let pos = random_position(&mut rng, n);
+        for c in [W, B] {
+            let k = king_square(&pos, c);
+            let mut acc = Accumulator::default();
+            acc.refresh(&net, c, &pos, k);
+            let mut want: [i16; HIDDEN] = core::array::from_fn(|i| p.ft_b[i]);
+            for &(pc, sq) in &pos {
+                let f = feature_index(c, pc, sq, k) % INPUTS;
+                for (w, &r) in want.iter_mut().zip(&p.ft_w[f * HIDDEN..(f + 1) * HIDDEN]) {
+                    *w = w.wrapping_add(r);
+                }
+            }
+            assert_eq!(acc.values(), &want);
+        }
+    }
 }
 
 #[test]
@@ -308,6 +439,11 @@ fn header_errors_are_specific() {
         Network::from_bytes(&with(8, 9)).unwrap_err(),
         Error::UnsupportedArch { found: 9 }
     );
+    // An arch-2 file labelled arch 1 has the wrong payload length for arch 1.
+    assert!(matches!(
+        Network::from_bytes(&with(8, 1)),
+        Err(Error::WrongLength { .. })
+    ));
     assert!(matches!(
         Network::from_bytes(&with(12, 1)),
         Err(Error::WrongLength { .. })
@@ -328,6 +464,25 @@ fn range_checks_reject_unsafe_nets() {
     assert!(matches!(
         encode(&ft_w, &p.ft_b, &p.out_w, &p.out_b),
         Err(Error::AccumulatorOverflow { neuron: 17, .. })
+    ));
+    // The bound is per bucket: 32 large weights split over two buckets can't all be active at
+    // once, so they pass when the rest of the column is small; all 32 in one bucket fail.
+    let mut split = p.ft_w.clone();
+    for f in 0..FEATURES {
+        split[f * HIDDEN + 21] = 0;
+    }
+    for i in 0..32 {
+        let f = if i < 16 { i } else { INPUTS + i };
+        split[f * HIDDEN + 21] = 1500;
+    }
+    assert!(encode(&split, &p.ft_b, &p.out_w, &p.out_b).is_ok());
+    for i in 16..32 {
+        split[(INPUTS + i) * HIDDEN + 21] = 0;
+        split[i * HIDDEN + 21] = 1500;
+    }
+    assert!(matches!(
+        encode(&split, &p.ft_b, &p.out_w, &p.out_b),
+        Err(Error::AccumulatorOverflow { neuron: 21, .. })
     ));
     let mut out_w = p.out_w.clone();
     out_w[HIDDEN + 5] = 129;

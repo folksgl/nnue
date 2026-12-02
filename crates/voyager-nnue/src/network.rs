@@ -1,4 +1,4 @@
-//! The net file format (format 1, arch 1) and the parsed, aligned [`Network`].
+//! The net file format (format 1, arch 2 or arch 1) and the parsed, aligned [`Network`].
 //!
 //! All integers are little-endian:
 //!
@@ -6,25 +6,37 @@
 //! |---|---|---|
 //! | 0 | 4 | magic `VYNN` |
 //! | 4 | 4 | `format_version` (u32) = 1 |
-//! | 8 | 4 | `arch_id` (u32) = 1 |
+//! | 8 | 4 | `arch_id` (u32) = 2 (or 1) |
 //! | 12 | 4 | payload length in bytes (u32) |
-//! | 16 | 786,432 | feature-transformer weights, i16 `[INPUTS][HIDDEN]` (feature-major) |
+//! | 16 | 6,291,456 | feature-transformer weights, i16 `[FEATURES][HIDDEN]` (feature-major) |
 //! | … | 1,024 | feature-transformer biases, i16 `[HIDDEN]` |
 //! | … | 16,384 | output weights, i16 `[OUTPUT_BUCKETS][2][HIDDEN]` (side to move, then other) |
 //! | … | 32 | output biases, i32 `[OUTPUT_BUCKETS]`, at scale QA·QB |
 //! | end − 8 | 8 | FNV-1a 64 of every preceding byte (u64) |
+//!
+//! An arch-1 file is the same with `INPUTS` rows of feature-transformer weights (786,432 bytes)
+//! instead of `FEATURES`. [`Network::from_bytes`] copies them into every king bucket.
 
 use core::fmt;
 
-use crate::{HIDDEN, INPUTS, OUTPUT_BUCKETS, QA};
+use crate::{FEATURES, HIDDEN, INPUTS, OUTPUT_BUCKETS, QA};
 
 const MAGIC: [u8; 4] = *b"VYNN";
 const FORMAT_VERSION: u32 = 1;
-const ARCH_ID: u32 = 1;
+const ARCH_ID: u32 = 2;
+/// The architecture without king buckets (crate 0.1.0), still read.
+const ARCH1: u32 = 1;
 const HEADER: usize = 16;
-const PAYLOAD: usize =
-    2 * (INPUTS * HIDDEN + HIDDEN + OUTPUT_BUCKETS * 2 * HIDDEN) + 4 * OUTPUT_BUCKETS;
+
+/// Payload bytes for a net with `rows` feature-transformer rows.
+const fn payload(rows: usize) -> usize {
+    2 * (rows * HIDDEN + HIDDEN + OUTPUT_BUCKETS * 2 * HIDDEN) + 4 * OUTPUT_BUCKETS
+}
+
+const PAYLOAD: usize = payload(FEATURES);
 const FILE_SIZE: usize = HEADER + PAYLOAD + 8;
+const ARCH1_PAYLOAD: usize = payload(INPUTS);
+const ARCH1_FILE_SIZE: usize = HEADER + ARCH1_PAYLOAD + 8;
 
 /// At most this many features are active at once (32 pieces on the board).
 const MAX_ACTIVE: usize = 32;
@@ -66,11 +78,12 @@ pub enum Error {
         /// Checksum of the content.
         computed: u64,
     },
-    /// A feature-transformer neuron could overflow i16 with 32 active features.
+    /// A feature-transformer neuron could overflow i16 with 32 active features from one king
+    /// bucket.
     AccumulatorOverflow {
         /// The neuron's index.
         neuron: usize,
-        /// Its worst-case |bias| + sum of its 32 largest |weights|.
+        /// Its worst-case |bias| + sum of its 32 largest |weights| within one bucket.
         bound: i64,
     },
     /// An output weight is outside ±`i16::MAX / QA`.
@@ -105,7 +118,7 @@ impl fmt::Display for Error {
             Error::UnsupportedArch { found } => {
                 write!(
                     f,
-                    "net architecture {found} is not supported (expected {ARCH_ID})"
+                    "net architecture {found} is not supported (expected {ARCH_ID} or {ARCH1})"
                 )
             }
             Error::WrongLength { expected, found } => {
@@ -205,8 +218,10 @@ impl Reader<'_> {
 }
 
 impl Network {
-    /// Size of a format-1 net file in bytes.
+    /// Size of an arch-2 net file in bytes.
     pub const FILE_SIZE: usize = FILE_SIZE;
+    /// Size of an arch-1 net file (no king buckets) in bytes.
+    pub const ARCH1_FILE_SIZE: usize = ARCH1_FILE_SIZE;
 
     /// Parses and validates a net. Accepts unaligned input (as `include_bytes!` gives) and copies
     /// it into aligned storage. Malformed or wrong-version input returns an error; it never
@@ -224,23 +239,25 @@ impl Network {
             return Err(Error::UnsupportedFormat { found: format });
         }
         let arch = r.u32();
-        if arch != ARCH_ID {
-            return Err(Error::UnsupportedArch { found: arch });
-        }
+        let (rows, expected_payload, file_size) = match arch {
+            ARCH_ID => (FEATURES, PAYLOAD, FILE_SIZE),
+            ARCH1 => (INPUTS, ARCH1_PAYLOAD, ARCH1_FILE_SIZE),
+            _ => return Err(Error::UnsupportedArch { found: arch }),
+        };
         let payload = r.u32() as usize;
-        if payload != PAYLOAD {
+        if payload != expected_payload {
             return Err(Error::WrongLength {
-                expected: PAYLOAD,
+                expected: expected_payload,
                 found: payload,
             });
         }
-        if bytes.len() != FILE_SIZE {
+        if bytes.len() != file_size {
             return Err(Error::WrongLength {
-                expected: FILE_SIZE,
+                expected: file_size,
                 found: bytes.len(),
             });
         }
-        let (content, trailer) = bytes.split_at(FILE_SIZE - 8);
+        let (content, trailer) = bytes.split_at(file_size - 8);
         let mut stored = [0; 8];
         stored.copy_from_slice(trailer);
         let stored = u64::from_le_bytes(stored);
@@ -252,9 +269,13 @@ impl Network {
         let mut r = Reader {
             bytes: &content[HEADER..],
         };
-        let mut ft_weights = vec![Row([0; HIDDEN]); INPUTS].into_boxed_slice();
-        for row in ft_weights.iter_mut() {
+        let mut ft_weights = vec![Row([0; HIDDEN]); FEATURES].into_boxed_slice();
+        for row in ft_weights[..rows].iter_mut() {
             r.i16s(&mut row.0);
+        }
+        // Arch 1 has one bucket's rows: every bucket gets a copy, which evaluates exactly as 0.1.0.
+        for bucket in 1..FEATURES / rows {
+            ft_weights.copy_within(..rows, bucket * rows);
         }
         let mut ft_bias = Box::new(Row([0; HIDDEN]));
         r.i16s(&mut ft_bias.0);
@@ -283,15 +304,21 @@ impl Network {
     }
 
     /// Rejects nets whose quantized values could leave the ranges the kernels assume.
+    ///
+    /// A perspective's active features all share its king's bucket, so each neuron's worst case
+    /// is the largest over the buckets of its 32 largest weights within one bucket.
     fn check_ranges(&self) -> Result<(), Error> {
         let mut column = [0i64; INPUTS];
         for neuron in 0..HIDDEN {
-            for (c, row) in column.iter_mut().zip(self.ft_weights.iter()) {
-                *c = i64::from(row.0[neuron]).abs();
+            let mut bound = 0;
+            for bucket in self.ft_weights.chunks(INPUTS) {
+                for (c, row) in column.iter_mut().zip(bucket) {
+                    *c = i64::from(row.0[neuron]).abs();
+                }
+                column.select_nth_unstable_by(MAX_ACTIVE - 1, |a, b| b.cmp(a));
+                bound = bound.max(column[..MAX_ACTIVE].iter().sum::<i64>());
             }
-            column.select_nth_unstable_by(MAX_ACTIVE - 1, |a, b| b.cmp(a));
-            let bound =
-                i64::from(self.ft_bias.0[neuron]).abs() + column[..MAX_ACTIVE].iter().sum::<i64>();
+            let bound = i64::from(self.ft_bias.0[neuron]).abs() + bound;
             if bound > i64::from(i16::MAX) {
                 return Err(Error::AccumulatorOverflow { neuron, bound });
             }
@@ -347,7 +374,8 @@ fn check_len(what: &'static str, expected: usize, found: usize) -> Result<(), Er
 /// Builds a format-1 net file from quantized parameters, and validates it as
 /// [`Network::from_bytes`] would.
 ///
-/// - `ft_weights`: `INPUTS * HIDDEN`, feature-major (all of feature 0's weights first).
+/// - `ft_weights`: `FEATURES * HIDDEN` for an arch-2 file, or `INPUTS * HIDDEN` for an arch-1
+///   file (no king buckets), feature-major (all of feature 0's weights first).
 /// - `ft_bias`: `HIDDEN`.
 /// - `out_weights`: `OUTPUT_BUCKETS * 2 * HIDDEN`; per bucket, the side to move's `HIDDEN`
 ///   weights, then the other side's.
@@ -358,7 +386,12 @@ pub fn encode(
     out_weights: &[i16],
     out_bias: &[i32],
 ) -> Result<Vec<u8>, Error> {
-    check_len("ft_weights", INPUTS * HIDDEN, ft_weights.len())?;
+    let (arch, payload, file_size) = if ft_weights.len() == INPUTS * HIDDEN {
+        (ARCH1, ARCH1_PAYLOAD, ARCH1_FILE_SIZE)
+    } else {
+        check_len("ft_weights", FEATURES * HIDDEN, ft_weights.len())?;
+        (ARCH_ID, PAYLOAD, FILE_SIZE)
+    };
     check_len("ft_bias", HIDDEN, ft_bias.len())?;
     check_len(
         "out_weights",
@@ -367,11 +400,11 @@ pub fn encode(
     )?;
     check_len("out_bias", OUTPUT_BUCKETS, out_bias.len())?;
 
-    let mut out = Vec::with_capacity(FILE_SIZE);
+    let mut out = Vec::with_capacity(file_size);
     out.extend_from_slice(&MAGIC);
     out.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
-    out.extend_from_slice(&ARCH_ID.to_le_bytes());
-    out.extend_from_slice(&(PAYLOAD as u32).to_le_bytes());
+    out.extend_from_slice(&arch.to_le_bytes());
+    out.extend_from_slice(&(payload as u32).to_le_bytes());
     for v in ft_weights.iter().chain(ft_bias).chain(out_weights) {
         out.extend_from_slice(&v.to_le_bytes());
     }
