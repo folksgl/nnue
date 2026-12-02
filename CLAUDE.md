@@ -38,5 +38,7 @@ Leela-scored LC0 binpack `f35be8375fef1d9a` (405M entries, 2026-10-04) exists bu
   2026-12-02; `v2m-60`, `v1a-30` and, from 2026-11-26, `v1a-40` before it). Voyager keeps its own
   refresh cache for king-bucket refreshes (D-25). A
   change reaches Voyager only when it is pushed and Voyager moves its `rev`, and a change to this crate's output is a change to Voyager's.
-- AVX-512 path: compiled and linted only; testing on AVX-512 hardware deferred.
+- AVX-512 path: compiled and linted here (this CPU has none). It has run once on AVX-512 hardware,
+  in voyager-rs's release dry run of 2026-12-02 (run 46926961514): `k1m-80`'s test vectors
+  reproduced exactly and Voyager's v4 `bench` matched. This crate's own v4 tests haven't run on one.
 - bullet's GPL/AGPL transitive deps (sfbinpack, montyformat) are accepted as-is.
