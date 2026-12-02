@@ -27,10 +27,12 @@ Leela-scored LC0 binpack `f35be8375fef1d9a` (405M entries, 2026-10-04) exists bu
 - Float-vs-quant gate: integer vs snapped-float ≤ 1 cp (correctness); rounding mean < 6 / p99 < 20 cp.
 
 ## Status and deferred items (2026-10-03, user decisions)
-- First net: `release/v1a-40/`. Voyager's SPRT on it is deferred.
+- Voyager's net: `release/v2m-60/` (the sf-lc0 mix), merged 2026-12-02 after its STC (test 70)
+  and LTC (test 71) against `v1a-30`, which had replaced `v1a-40`, the first net. Candidates go
+  through `docs/PLAN-nnue-strength.md`.
 - Not publishing to crates.io for now. Voyager depends on `crates/voyager-nnue` by git, pinned to
   one commit of this repo (`rev` in its Cargo.toml, version `=0.1.0`; a path dependency until
-  2026-11-28), and embeds `v1a-40` (merged 2026-11-26). A change reaches Voyager only when it is
-  pushed and Voyager moves its `rev`, and a change to this crate's output is a change to Voyager's.
+  2026-11-28), and embeds `v2m-60` (merged 2026-12-02; `v1a-30` and, from 2026-11-26, `v1a-40` before it). A
+  change reaches Voyager only when it is pushed and Voyager moves its `rev`, and a change to this crate's output is a change to Voyager's.
 - AVX-512 path: compiled and linted only; testing on AVX-512 hardware deferred.
 - bullet's GPL/AGPL transitive deps (sfbinpack, montyformat) are accepted as-is.

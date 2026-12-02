@@ -1,0 +1,22 @@
+{
+ "kind": "mix",
+ "id": "sf40n-lc0",
+ "description": "The D1 data: the lichess M1 40 / M2 off re-filter (Stockfish 19 labels) and LC0 (Leela scores, M1 40, no M2) shuffled together. N2's mixed recipe on D1's winning filter; N5a and N2b train on it.",
+ "sources": [
+  "datasets/lichess-4784b3b01ad218e1.json",
+  "datasets/lc0-f35be8375fef1d9a.json"
+ ],
+ "shuffle": {
+  "tool": "nnue-tools shuffle data/sf40n-lc0.bin 20261205 data/train-m40n.bin data/lc0.bin",
+  "seed": 20261205,
+  "inputs": {
+   "data/train-m40n.bin": 116144544,
+   "data/lc0.bin": 404198758
+  }
+ },
+ "file": {
+  "path": "data/sf40n-lc0.bin",
+  "records": 520343302,
+  "sha256": "ef8b414291f4c17eba16522f2e3974c06bcadb71c693f2e80ee83879d65b62b6"
+ }
+}

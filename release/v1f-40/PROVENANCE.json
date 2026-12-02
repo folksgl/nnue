@@ -1,0 +1,189 @@
+{
+  "crate": {
+    "name": "voyager-nnue",
+    "version": "0.1.0"
+  },
+  "created": "2026-12-02",
+  "data": {
+    "binpacks": {
+      "train_sf.binpack": {
+        "bytes": 3809308975,
+        "entries": 116144544,
+        "sha256": "36aae4efb4e0d4eae468eb08f19abc040cd642904216288a9c874d6b2d56acdb"
+      },
+      "val_sf.binpack": {
+        "bytes": 43445569,
+        "entries": 1305839,
+        "sha256": "c593318ed9d96605a14436c61e44273a096d5cf083a94c7b051a5b67dc84f375"
+      }
+    },
+    "conversion": "binpack_tool dump (a data tool built against nnue-pytorch's data_loader headers, GPL-3.0; not distributed) -> nnue-tools convert -> nnue-tools shuffle (seed 20261203)",
+    "holdout_months": [
+      "2025-10",
+      "2025-11"
+    ],
+    "months": {
+      "first": "2014-01",
+      "last": "2025-11"
+    },
+    "origin": "Lichess Elite Database (database.nikonoel.fr): lichess.org games (CC0), 2400+ vs 2200+, no bullet",
+    "pipeline": {
+      "filter": {
+        "label_m1": 60,
+        "m1": 40,
+        "m2": 100000,
+        "score_limit": 3000
+      },
+      "keys": {
+        "binpack": "4784b3b01ad218e1",
+        "calib_run": "cal-614b5b06292a",
+        "curate": "18ea12aee18058c3",
+        "emit": "0cfca122d9c0672f",
+        "extract": "421f196db0cc48ce",
+        "labels": "sf19-b2497913-n40000-h16-t1-three1",
+        "main_run": "main-e24ec67e9939",
+        "pilot_binpack": "99f2d17028b36b6c",
+        "pilot_curate": "7a5a1d5cd7d597a2",
+        "pilot_emit": "0de3a4d164a4f1cf",
+        "select": "bebb51ac7b7edcbc"
+      },
+      "profile": "full-m40-nom2",
+      "project": "Voyager NNUE curation pipeline (~/chess/training, AWS us-east-2)",
+      "select": {
+        "pc_y": [
+          0.0,
+          0.4,
+          1.0,
+          1.0,
+          0.75
+        ],
+        "recency_from": "2021-12",
+        "seed": 20200512,
+        "train_target": 226600000,
+        "val_target": 2500000,
+        "w_new": 1.0,
+        "w_old": 0.6
+      }
+    },
+    "train_positions": 116144544,
+    "val_positions": 1305839
+  },
+  "labels": {
+    "bench_signature": 2497913,
+    "engine": "Stockfish 19",
+    "hash_mb": 16,
+    "nodes": 40000,
+    "note": "Labels come from another engine (Stockfish 19) and import its biases (D-43). No Stockfish code, net or trainer output is used.",
+    "score": "Stockfish normalised centipawns, side to move (curation spec Rule N2)",
+    "threads": 1
+  },
+  "net": {
+    "arch_id": 1,
+    "architecture": "(768 inputs, horizontally mirrored, no king buckets -> 512) x 2 perspectives -> SCReLU -> 1 x 8 material buckets; QA 255, QB 64, SCALE 280",
+    "bytes": 803896,
+    "file": "v1f-40.vynn",
+    "format_version": 1,
+    "license": "MIT OR Apache-2.0",
+    "sha256": "8e2371276ef84565cc9b7871d6f89c029ce632ed34391bc606d310ee7ffa40e2"
+  },
+  "results": {
+    "check": {
+      "above_31487": 0,
+      "asymmetric": 0,
+      "capture_promotions": 2458,
+      "castles": 4969,
+      "en_passant": 2417,
+      "games": 10000,
+      "incremental_vs_refresh_mismatches": 0,
+      "max_added": 2,
+      "max_removed": 2,
+      "pass": true,
+      "plies": 1905641,
+      "promotions": 15020,
+      "refreshes": 46877,
+      "seed": 20261002,
+      "simd_path": "scalar",
+      "symmetry_positions": 2105641,
+      "symmetry_val_positions": 200000,
+      "updates": 3764405
+    },
+    "contempt": "none",
+    "float_vs_quantized": {
+      "eval_cp_percentiles": {
+        "above_31487": 0,
+        "max": 2665.0,
+        "min": -1819.0,
+        "p1": -562.0,
+        "p50": 0.0,
+        "p99": 651.0
+      },
+      "eval_scale": 280.0,
+      "gate": {
+        "integer_vs_snapped_float": {
+          "pass": true,
+          "rule": "mean < 1 cp and max <= 1.5 cp"
+        },
+        "pass": true,
+        "rounding": {
+          "pass": true,
+          "rule": "mean < 6 cp and p99 < 20 cp"
+        }
+      },
+      "integer_minus_snapped_float_cp": {
+        "max": 1.014576295074157,
+        "mean": 0.5054149735754704,
+        "p99": 0.9963522686767874
+      },
+      "positions": 200000,
+      "quant_minus_float_cp": {
+        "max": 31.714508060945718,
+        "mean": 5.209499964490235,
+        "p99": 16.7887559612414
+      },
+      "snapped_minus_float_cp": {
+        "max": 32.24154751745414,
+        "mean": 5.2081241479637175,
+        "p99": 16.738897592471062
+      },
+      "val_loss": 0.00299367698056771,
+      "wdl": 0.0
+    }
+  },
+  "source": {
+    "commit": "9ed7fbf088869e238c7c9c3e33397540a7943106",
+    "project": "voyager-nnue workspace (~/chess/nnue)"
+  },
+  "test_vectors": {
+    "count": 40,
+    "file": "test_vectors.tsv"
+  },
+  "trainer": {
+    "checkpoint": {
+      "dir": "checkpoints/v1f/v1f-40",
+      "superbatch": 40
+    },
+    "commit": "c004ebf04025edf91c6ccac47e72d561062a46b5",
+    "config": {
+      "batch-size": "16384",
+      "batches-per-superbatch": "6104",
+      "data": "data/train-m40n.bin",
+      "eval-scale": "280",
+      "lr": "0.001",
+      "lr-final": "0.000001",
+      "net-id": "v1f",
+      "out": "checkpoints/v1f",
+      "save-rate": "10",
+      "seed": "20261002",
+      "superbatches": "40",
+      "threads": "4",
+      "wdl-end": "0.2",
+      "wdl-start": "0.0"
+    },
+    "license": "MIT",
+    "name": "bullet",
+    "note": "bullet_lib depends unconditionally on sfbinpack (GPL-3.0) and montyformat (AGPL-3.0); the trainer binary links them but is never distributed, and training read only bulletformat records written by nnue-tools.",
+    "quantization": "nnue-tools export: round-to-nearest of bullet's float raw.bin (QA 255 for the feature transformer, QB 64 for output weights, QA*QB for output biases)",
+    "raw_weights_sha256": "7a758097344c953fc5325405fc343f61be173e3359edbdd8e414001cc6200ca3",
+    "repository": "https://github.com/jw1912/bullet"
+  }
+}
