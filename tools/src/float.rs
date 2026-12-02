@@ -3,18 +3,26 @@
 //!
 //! The float forward pass maps features with bullet's own rule (from `ChessBucketsMirrored`:
 //! `[0, 384][colour] + 64·piece + square`, `^ 7` when the king is on files e–h, `^ 56` for the
-//! other side) rather than with `voyager_nnue::feature_index`, so agreement between the two
-//! paths also checks that the crate indexes features the way the trainer did.
+//! other side, plus `768 · bucket` from bullet's expansion of the 32-square layout over the king's
+//! stm-relative square) rather than with `voyager_nnue::feature_index`, so agreement between the
+//! two paths also checks that the crate indexes features the way the trainer did.
+//!
+//! `raw.bin` holds 768 feature rows (arch 1) or 768 per king bucket (arch 2); the size says which.
 
 use std::{fs::File, io, io::BufReader};
 
 use bulletformat::ChessBoard;
-use voyager_nnue::{HIDDEN, INPUTS, Network, OUTPUT_BUCKETS, QA, QB, encode, output_bucket};
+use voyager_nnue::{
+    HIDDEN, INPUTS, KING_BUCKET_LAYOUT, KING_BUCKETS, Network, OUTPUT_BUCKETS, QA, QB, encode,
+    output_bucket,
+};
 
 use crate::data::{Position, read_boards};
 
 pub struct FloatNet {
-    /// `[INPUTS][HIDDEN]`.
+    /// King buckets: 1 (arch 1) or `KING_BUCKETS` (arch 2).
+    buckets: usize,
+    /// `[INPUTS * buckets][HIDDEN]`.
     l0w: Vec<f32>,
     l0b: Vec<f32>,
     /// `[2 * HIDDEN][OUTPUT_BUCKETS]` (bullet's column-major `OUTPUT_BUCKETS x 2·HIDDEN`).
@@ -25,20 +33,27 @@ pub struct FloatNet {
 impl FloatNet {
     pub fn load(path: &str) -> io::Result<FloatNet> {
         let bytes = std::fs::read(path)?;
-        let sizes = [
-            INPUTS * HIDDEN,
-            HIDDEN,
-            2 * HIDDEN * OUTPUT_BUCKETS,
-            OUTPUT_BUCKETS,
-        ];
-        let total: usize = sizes.iter().sum();
-        if bytes.len() != 4 * total {
+        let sizes = |buckets: usize| {
+            [
+                INPUTS * buckets * HIDDEN,
+                HIDDEN,
+                2 * HIDDEN * OUTPUT_BUCKETS,
+                OUTPUT_BUCKETS,
+            ]
+        };
+        let total = |buckets: usize| 4 * sizes(buckets).iter().sum::<usize>();
+        let Some(buckets) = [1, KING_BUCKETS]
+            .into_iter()
+            .find(|&b| bytes.len() == total(b))
+        else {
             return Err(io::Error::other(format!(
-                "{path}: {} bytes, expected {} for arch 1",
+                "{path}: {} bytes, expected {} (arch 1) or {} (arch 2)",
                 bytes.len(),
-                4 * total
+                total(1),
+                total(KING_BUCKETS)
             )));
-        }
+        };
+        let sizes = sizes(buckets);
         let mut floats = bytes
             .as_chunks::<4>()
             .0
@@ -46,6 +61,7 @@ impl FloatNet {
             .map(|&c| f32::from_le_bytes(c));
         let mut take = |n: usize| -> Vec<f32> { floats.by_ref().take(n).collect() };
         Ok(FloatNet {
+            buckets,
             l0w: take(sizes[0]),
             l0b: take(sizes[1]),
             l1w: take(sizes[2]),
@@ -57,14 +73,25 @@ impl FloatNet {
     pub fn forward(&self, b: &ChessBoard) -> f64 {
         let flip = |ksq: u8| if ksq % 8 > 3 { 7 } else { 0 };
         let (stm_flip, ntm_flip) = (flip(b.ksq), flip(b.opp_ksq));
+        // bullet's `ChessBucketsMirrored::new` expands the half-board table this way.
+        let bucket = |ksq: u8| {
+            let ksq = usize::from(ksq);
+            let half = (ksq / 8) * 4 + [0, 1, 2, 3, 3, 2, 1, 0][ksq % 8];
+            INPUTS * usize::from(KING_BUCKET_LAYOUT[half])
+        };
+        let (stm_base, ntm_base) = if self.buckets == 1 {
+            (0, 0)
+        } else {
+            (bucket(b.ksq), bucket(b.opp_ksq))
+        };
         let mut stm: Vec<f64> = self.l0b.iter().map(|&v| f64::from(v)).collect();
         let mut ntm = stm.clone();
         for (piece, square) in b.into_iter() {
             let c = usize::from(piece & 8 > 0);
             let pc = 64 * usize::from(piece & 7);
             let sq = usize::from(square);
-            let fs = ([0, 384][c] + pc + sq) ^ stm_flip;
-            let fn_ = ([384, 0][c] + pc + (sq ^ 56)) ^ ntm_flip;
+            let fs = stm_base + (([0, 384][c] + pc + sq) ^ stm_flip);
+            let fn_ = ntm_base + (([384, 0][c] + pc + (sq ^ 56)) ^ ntm_flip);
             for (h, &w) in stm
                 .iter_mut()
                 .zip(&self.l0w[fs * HIDDEN..(fs + 1) * HIDDEN])
@@ -131,6 +158,7 @@ impl FloatNet {
                 .collect()
         };
         FloatNet {
+            buckets: self.buckets,
             l0w: snap(&self.l0w, QA),
             l0b: snap(&self.l0b, QA),
             l1w: snap(&self.l1w, QB),
