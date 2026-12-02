@@ -102,22 +102,23 @@ fn main() {
         .optimiser(AdamW)
         .inputs(layout.map_or_else(ChessBucketsMirrored::default, ChessBucketsMirrored::new))
         .output_buckets(MaterialCount::<BUCKETS>)
-        // raw.bin stores these in this order, column-major and otherwise untransformed except that
-        // the factoriser is added into every bucket of l0w:
-        // l0w [768 * buckets][512], l0b [512], l1w [1024][8], l1b [8].
-        .save_format(&[
-            if buckets == 1 {
-                SavedFormat::id("l0w")
-            } else {
-                SavedFormat::id("l0w").transform(move |store, weights| {
-                    let factoriser = store.get("l0f").values.f32().repeat(buckets);
-                    weights.into_iter().zip(factoriser).map(|(w, f)| w + f).collect()
-                })
-            },
-            SavedFormat::id("l0b"),
-            SavedFormat::id("l1w"),
-            SavedFormat::id("l1b"),
-        ])
+        // raw.bin stores these in this order, untransformed, column-major (bullet writes raw.bin
+        // from the weights by id, without SavedFormat transforms, so the factoriser is its own
+        // block and nnue-tools adds it into every bucket):
+        // l0w [768 * buckets][512], then with --buckets l0f [768][512], l0b [512], l1w [1024][8],
+        // l1b [8].
+        .save_format(
+            &[
+                Some(SavedFormat::id("l0w")),
+                (buckets > 1).then(|| SavedFormat::id("l0f")),
+                Some(SavedFormat::id("l0b")),
+                Some(SavedFormat::id("l1w")),
+                Some(SavedFormat::id("l1b")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>(),
+        )
         .loss_fn(|output, target| output.sigmoid().squared_error(target))
         .build(|builder, stm_inputs, ntm_inputs, output_buckets| {
             let mut l0 = builder.new_affine("l0", 768 * buckets, HIDDEN);

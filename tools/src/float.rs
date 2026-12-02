@@ -7,7 +7,10 @@
 //! stm-relative square) rather than with `voyager_nnue::feature_index`, so agreement between the
 //! two paths also checks that the crate indexes features the way the trainer did.
 //!
-//! `raw.bin` holds 768 feature rows (arch 1) or 768 per king bucket (arch 2); the size says which.
+//! `raw.bin` holds `l0w`, then for a bucketed net bullet's factoriser `l0f` (768 rows, which
+//! bullet writes as its own block because raw.bin skips save transforms), then `l0b`, `l1w`,
+//! `l1b`. `l0w` has 768 rows (arch 1) or 768 per king bucket (arch 2); the size says which, and
+//! [`FloatNet::load`] adds `l0f` into every bucket.
 
 use std::{fs::File, io, io::BufReader};
 
@@ -33,39 +36,49 @@ pub struct FloatNet {
 impl FloatNet {
     pub fn load(path: &str) -> io::Result<FloatNet> {
         let bytes = std::fs::read(path)?;
-        let sizes = |buckets: usize| {
+        // (king buckets, with a factoriser block)
+        let layouts = [(1, false), (KING_BUCKETS, true), (KING_BUCKETS, false)];
+        let sizes = |(buckets, factoriser): (usize, bool)| {
             [
                 INPUTS * buckets * HIDDEN,
+                if factoriser { INPUTS * HIDDEN } else { 0 },
                 HIDDEN,
                 2 * HIDDEN * OUTPUT_BUCKETS,
                 OUTPUT_BUCKETS,
             ]
         };
-        let total = |buckets: usize| 4 * sizes(buckets).iter().sum::<usize>();
-        let Some(buckets) = [1, KING_BUCKETS]
-            .into_iter()
-            .find(|&b| bytes.len() == total(b))
-        else {
+        let total = |layout| 4 * sizes(layout).iter().sum::<usize>();
+        let Some(layout) = layouts.into_iter().find(|&l| bytes.len() == total(l)) else {
             return Err(io::Error::other(format!(
-                "{path}: {} bytes, expected {} (arch 1) or {} (arch 2)",
+                "{path}: {} bytes, expected {} (arch 1), {} (arch 2 with factoriser) or {} (arch 2)",
                 bytes.len(),
-                total(1),
-                total(KING_BUCKETS)
+                total(layouts[0]),
+                total(layouts[1]),
+                total(layouts[2])
             )));
         };
-        let sizes = sizes(buckets);
+        let (buckets, sizes) = (layout.0, sizes(layout));
         let mut floats = bytes
             .as_chunks::<4>()
             .0
             .iter()
             .map(|&c| f32::from_le_bytes(c));
         let mut take = |n: usize| -> Vec<f32> { floats.by_ref().take(n).collect() };
+        let mut l0w = take(sizes[0]);
+        let l0f = take(sizes[1]);
+        if !l0f.is_empty() {
+            for bucket in l0w.chunks_mut(l0f.len()) {
+                for (w, f) in bucket.iter_mut().zip(&l0f) {
+                    *w += f;
+                }
+            }
+        }
         Ok(FloatNet {
             buckets,
-            l0w: take(sizes[0]),
-            l0b: take(sizes[1]),
-            l1w: take(sizes[2]),
-            l1b: take(sizes[3]),
+            l0w,
+            l0b: take(sizes[2]),
+            l1w: take(sizes[3]),
+            l1b: take(sizes[4]),
         })
     }
 
