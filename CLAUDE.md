@@ -27,12 +27,15 @@ Leela-scored LC0 binpack `f35be8375fef1d9a` (405M entries, 2026-10-04) exists bu
 - Float-vs-quant gate: integer vs snapped-float ≤ 1 cp (correctness); rounding mean < 6 / p99 < 20 cp.
 
 ## Status and deferred items (2026-10-03, user decisions)
-- Voyager's net: `release/v2m-60/` (the sf-lc0 mix), merged 2026-12-02 after its STC (test 70)
-  and LTC (test 71) against `v1a-30`, which had replaced `v1a-40`, the first net. Candidates go
-  through `docs/PLAN-nnue-strength.md`.
+- Voyager's net: `release/k1m-80/`, the first arch-2 net (`k8` king buckets, on D1's `sf40n-lc0`
+  mix). It was merged 2026-12-02 (voyager-rs `63ff20d`) after its STC (test 74, +76.9) and LTC
+  (test 75, +59.0) against `v2m-60`. Before it: `v2m-60`, `v1a-30`, then `v1a-40`, the first net.
+  Candidates go through `docs/PLAN-nnue-strength.md`.
 - Not publishing to crates.io for now. Voyager depends on `crates/voyager-nnue` by git, pinned to
-  one commit of this repo (`rev` in its Cargo.toml, version `=0.1.0`; a path dependency until
-  2026-11-28), and embeds `v2m-60` (merged 2026-12-02; `v1a-30` and, from 2026-11-26, `v1a-40` before it). A
+  one commit of this repo (`rev` in its Cargo.toml: `be652db`, version `=0.2.0`, since N5a; before
+  that `1ead9cf`, `=0.1.0`; a path dependency until 2026-11-28), and embeds `k1m-80` (merged
+  2026-12-02; `v2m-60`, `v1a-30` and, from 2026-11-26, `v1a-40` before it). Voyager keeps its own
+  refresh cache for king-bucket refreshes (D-25). A
   change reaches Voyager only when it is pushed and Voyager moves its `rev`, and a change to this crate's output is a change to Voyager's.
 - AVX-512 path: compiled and linted only; testing on AVX-512 hardware deferred.
 - bullet's GPL/AGPL transitive deps (sfbinpack, montyformat) are accepted as-is.
