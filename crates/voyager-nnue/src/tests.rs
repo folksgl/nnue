@@ -528,6 +528,24 @@ fn active_kernels_match_scalar() {
         simd::apply(&mut got, &src, &add, &sub);
         assert_eq!(want, got, "apply, round {round}, path {}", simd::path());
 
+        // The row counts a move's update fixes at compile time, against the slice form.
+        let r = |i: usize| &rows[i];
+        let mut fixed = [[0; HIDDEN]; 3];
+        simd::apply(&mut fixed[0], &src, [r(0)], [r(1)]);
+        simd::apply(&mut fixed[1], &src, [r(0)], [r(1), r(2)]);
+        simd::apply(&mut fixed[2], &src, [r(0), r(1)], [r(2), r(3)]);
+        for (got, (na, ns)) in fixed.iter().zip([(1, 1), (1, 2), (2, 2)]) {
+            let add: Vec<&[i16; HIDDEN]> = rows[..na].iter().collect();
+            let sub: Vec<&[i16; HIDDEN]> = rows[na..na + ns].iter().collect();
+            scalar::apply(&mut want, &src, &add, &sub);
+            assert_eq!(
+                &want,
+                got,
+                "apply {na}+{ns}, round {round}, path {}",
+                simd::path()
+            );
+        }
+
         let w = arr(&mut rng, lo, hi);
         assert_eq!(
             scalar::screlu_dot(&src, &w),
@@ -538,8 +556,11 @@ fn active_kernels_match_scalar() {
         #[cfg(all(target_arch = "x86_64", target_feature = "avx512bw"))]
         {
             let mut got2 = [0; HIDDEN];
+            scalar::apply(&mut want, &src, &add, &sub);
             simd::avx2::apply(&mut got2, &src, &add, &sub);
             assert_eq!(want, got2, "avx2 apply");
+            simd::avx2::apply(&mut got2, &src, [r(0), r(1)], [r(2), r(3)]);
+            assert_eq!(fixed[2], got2, "avx2 apply 2+2");
             assert_eq!(
                 scalar::screlu_dot(&src, &w),
                 simd::avx2::screlu_dot(&src, &w)

@@ -277,10 +277,10 @@ impl Accumulator {
                 *row = net.ft_row(feature_index(perspective, piece, sq, king_square));
             }
             if first {
-                simd::apply(&mut self.vals, net.ft_bias(), &rows[..chunk.len()], &[]);
+                simd::apply(&mut self.vals, net.ft_bias(), &rows[..chunk.len()], []);
             } else {
                 let partial = self.vals;
-                simd::apply(&mut self.vals, &partial, &rows[..chunk.len()], &[]);
+                simd::apply(&mut self.vals, &partial, &rows[..chunk.len()], []);
             }
             first = false;
         }
@@ -291,8 +291,33 @@ impl Accumulator {
 
     /// Sets `self = parent + added - removed` in one pass. `king_square` is `perspective`'s king
     /// square after the move; call [`Accumulator::refresh`] instead when [`needs_refresh`] says so.
+    ///
+    /// The lists a move produces (one added row, and one or two removed; two of each for castling)
+    /// run a kernel compiled for exactly that many rows. Any other lists take the general path.
     #[inline]
     pub fn update_from(
+        &mut self,
+        parent: &Accumulator,
+        net: &Network,
+        perspective: Color,
+        added: &[(Piece, u8)],
+        removed: &[(Piece, u8)],
+        king_square: u8,
+    ) {
+        let row = |&(piece, sq): &(Piece, u8)| {
+            net.ft_row(feature_index(perspective, piece, sq, king_square))
+        };
+        let (dst, src) = (&mut self.vals, &parent.vals);
+        match (added, removed) {
+            ([a], [r]) => simd::apply(dst, src, [row(a)], [row(r)]),
+            ([a], [r1, r2]) => simd::apply(dst, src, [row(a)], [row(r1), row(r2)]),
+            ([a1, a2], [r1, r2]) => simd::apply(dst, src, [row(a1), row(a2)], [row(r1), row(r2)]),
+            _ => self.update_batched(parent, net, perspective, added, removed, king_square),
+        }
+    }
+
+    /// [`Accumulator::update_from`] for lists of any length, [`BATCH`] rows at a time.
+    fn update_batched(
         &mut self,
         parent: &Accumulator,
         net: &Network,

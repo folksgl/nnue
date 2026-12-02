@@ -9,12 +9,13 @@ const _: () = assert!(HIDDEN.is_multiple_of(LANES));
 
 /// See [`super::scalar::apply`].
 #[inline]
-pub(crate) fn apply(
+pub(crate) fn apply<'r>(
     dst: &mut [i16; HIDDEN],
     src: &[i16; HIDDEN],
-    add: &[&[i16; HIDDEN]],
-    sub: &[&[i16; HIDDEN]],
+    add: impl AsRef<[&'r [i16; HIDDEN]]>,
+    sub: impl AsRef<[&'r [i16; HIDDEN]]>,
 ) {
+    let (add, sub) = (add.as_ref(), sub.as_ref());
     for i in (0..HIDDEN).step_by(LANES) {
         // SAFETY: AVX-512 BW is enabled at compile time (this module is cfg-gated on it), and
         // `i + LANES <= HIDDEN`, so every 64-byte load and store stays inside its array.

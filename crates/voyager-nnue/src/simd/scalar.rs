@@ -3,13 +3,17 @@
 use crate::{HIDDEN, QA};
 
 /// `dst = src + Σ add - Σ sub`, lane by lane, wrapping in i16.
+///
+/// The rows come as a slice, or as an array when their count is fixed at compile time: then
+/// every path's inner loops unroll and each row's pointer stays in a register.
 #[inline]
-pub(crate) fn apply(
+pub(crate) fn apply<'r>(
     dst: &mut [i16; HIDDEN],
     src: &[i16; HIDDEN],
-    add: &[&[i16; HIDDEN]],
-    sub: &[&[i16; HIDDEN]],
+    add: impl AsRef<[&'r [i16; HIDDEN]]>,
+    sub: impl AsRef<[&'r [i16; HIDDEN]]>,
 ) {
+    let (add, sub) = (add.as_ref(), sub.as_ref());
     for i in 0..HIDDEN {
         let mut v = src[i];
         for a in add {
