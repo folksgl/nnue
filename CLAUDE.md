@@ -2,8 +2,8 @@
 
 Trains Voyager's NNUE and publishes the `voyager-nnue` inference crate. Requirements:
 `../requirements-nnue.md`. Training data comes from `../training` (AWS curation pipeline →
-`training/data/binpack/<key>/`). `v1a-40` trained on the lichess binpack `12f0c71a908c9626`. The
-Leela-scored LC0 binpack `f35be8375fef1d9a` (405M entries, 2026-10-04) exists but hasn't been used yet.
+`training/data/binpack/<key>/`). The current net, `k1m-80`, trained on 116M Lichess positions and 404M
+Leela ones. Each net's `release/<net>/PROVENANCE.json` lists its exact data.
 
 ## Rules
 - No GPL or Stockfish/nnue-pytorch code in this repo (read and reimplement only). Chess logic in
@@ -29,13 +29,10 @@ Leela-scored LC0 binpack `f35be8375fef1d9a` (405M entries, 2026-10-04) exists bu
 ## Status and deferred items (2026-10-03, user decisions)
 - Voyager's net: `release/k1m-80/`, the first arch-2 net (`k8` king buckets, on D1's `sf40n-lc0`
   mix). It was merged 2026-12-02 (voyager-rs `63ff20d`) after its STC (test 74, +76.9) and LTC
-  (test 75, +59.0) against `v2m-60`. Before it: `v2m-60`, `v1a-30`, then `v1a-40`, the first net.
+  (test 75, +59.0) against `v2m-60`.
   Candidates go through `docs/PLAN-nnue-strength.md`.
 - Not publishing to crates.io for now. Voyager depends on `crates/voyager-nnue` by git, pinned to
-  one commit of this repo (`rev` in its Cargo.toml: `985efd8`, version `=0.2.0`, since 2026-12-02,
-  the update kernel compiled for a move's row counts; `be652db` from N5a; before that
-  `1ead9cf`, `=0.1.0`; a path dependency until 2026-11-28), and embeds `k1m-80` (merged
-  2026-12-02; `v2m-60`, `v1a-30` and, from 2026-11-26, `v1a-40` before it). Voyager keeps its own
+  one commit of this repo (`rev` in its Cargo.toml), and embeds `k1m-80`. Voyager keeps its own
   refresh cache for king-bucket refreshes (D-25). A
   change reaches Voyager only when it is pushed and Voyager moves its `rev`, and a change to this crate's output is a change to Voyager's.
 - AVX-512 path: compiled and linted here (this CPU has none). It has run once on AVX-512 hardware,
