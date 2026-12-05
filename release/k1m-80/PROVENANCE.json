@@ -242,7 +242,7 @@
     }
   },
   "source": {
-    "commit": "1b6a243fdb34cde0ef5cdfda8cf3500cfeb9f329",
+    "commit": "d263e05fc6586692d0c6ef6652c3ac35a19dd65e",
     "project": "voyager-nnue workspace (~/chess/nnue)"
   },
   "test_vectors": {
@@ -251,7 +251,7 @@
   },
   "trainer": {
     "checkpoint": {
-      "dir": "/home/folksgl/chess/nnue/checkpoints/k1m/k1m-80",
+      "dir": "checkpoints/k1m/k1m-80",
       "superbatch": 80
     },
     "commit": "c004ebf04025edf91c6ccac47e72d561062a46b5",

@@ -150,7 +150,7 @@
     }
   },
   "source": {
-    "commit": "4273a9fef968ce35498efeb9d71d8188454d5287",
+    "commit": "b6334cbed7c5b28cc94e44c5eee397c344ce8256",
     "project": "voyager-nnue workspace (~/chess/nnue)"
   },
   "test_vectors": {
