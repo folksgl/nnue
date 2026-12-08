@@ -1,12 +1,13 @@
 # Training and releasing a net
 
-The commands below run from `~/chess/nnue`. Big files live in `data/` and `checkpoints/`, both
+The commands below run from the repo root. Big files live in `data/` and `checkpoints/`, both
 ignored by git.
 
 ## 1. Data
 
-The binpacks come from the curation pipeline (`../training`, `data/binpack/<key>/`). Check their
-sha256 against `MANIFEST.json`, then convert and shuffle:
+The binpacks come from Voyager's data-curation pipeline, which lives outside this repo
+(`../training`, `data/binpack/<key>/`). Check their sha256 against `MANIFEST.json`, then convert
+and shuffle:
 
 ```bash
 B=../training/data/binpack/12f0c71a908c9626
@@ -20,8 +21,9 @@ target/release/nnue-tools fit-k data/train.bin            # K for the trainer's 
 the dump's.
 
 `shuffle OUT SEED IN...` shuffles all its inputs' records together, so a data mix is one shuffle of
-several converted files (bullet's loader reads several files one after another, unshuffled). Inputs
-that fit in the memory budget (`--budget-mib`, default 6144) are shuffled in memory, with the same
+several converted files (bullet's loader reads several files one after another, unshuffled).
+[`datasets/sf40n-lc0.json`](../datasets/sf40n-lc0.json) records the shuffle behind `k1m-80`'s
+data. Inputs that fit in the memory budget (`--budget-mib`, default 6144) are shuffled in memory, with the same
 permutation for a given seed as the original in-memory shuffle. Larger inputs go through bucket
 files under `--scratch` (default: OUT's directory; never `/tmp`, a 12 GB tmpfs): peak memory is
 about 0.8 × the budget, and the disk needs about twice the output until the buckets are consumed.
@@ -59,13 +61,24 @@ export LD_LIBRARY_PATH=$PWD/data/cuda/lib64:/usr/lib/wsl/lib
 trainer/target/release/voyager-trainer --data data/train.bin --net-id v1a --out checkpoints/v1a --superbatches 40 --save-rate 5
 ```
 
+`--buckets k8` trains arch 2: 8 king buckets with a factoriser (see
+[ARCHITECTURE.md](ARCHITECTURE.md)). Without it the trainer builds arch 1. Voyager's current net,
+`k1m-80`, came from
+
+```bash
+trainer/target/release/voyager-trainer --data data/sf40n-lc0.bin --net-id k1m --out checkpoints/k1m \
+    --superbatches 80 --save-rate 20 --wdl-end 0.2 --buckets k8
+```
+
+Its full config, including the learning-rate and WDL schedule, is in its `PROVENANCE.json`.
+
 `--init CHECKPOINT` starts from a saved checkpoint's weights (for example
 `checkpoints/v1a/v1a-40`) instead of a random net, with fresh optimiser moments and the schedule
 given on the command line: the second stage of a staged recipe. The checkpoint's `raw.bin`
 sha256 goes into the config as `init-raw-sha256`.
 
-On the RTX 3070 Ti this runs at about 3.5M positions/s, which is about 29 s per superbatch of 100M
-positions.
+On the RTX 3070 Ti the arch-1 run above goes at about 3.5M positions/s, which is about 29 s per
+superbatch of 100M positions.
 
 ## 3. Pick a checkpoint and release
 
