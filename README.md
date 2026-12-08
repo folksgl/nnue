@@ -83,7 +83,7 @@ crate has no dependencies, and its only `unsafe` code is the two SIMD kernels.
 It isn't on crates.io, so depend on it by git and pin a commit:
 
 ```toml
-voyager-nnue = { git = "https://github.com/folksgl/nnue", rev = "<commit>" }
+voyager-nnue = { git = "https://github.com/folksgl/voyager-nnue", rev = "<commit>" }
 ```
 
 The [crate's README](crates/voyager-nnue/README.md) covers the API and the rules for updating
