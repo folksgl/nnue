@@ -6,12 +6,12 @@
 name = "voyager-trainer"
 version = "0.0.0"
 edition = "2024"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 publish = false
 
 [dependencies]
 sha2 = "0.11.0"
-# For KING_BUCKET_LAYOUT only, so the trainer and the crate share one table (MIT OR Apache-2.0).
+# For KING_BUCKET_LAYOUT only, so the trainer and the crate share one table (MIT).
 voyager-nnue = { path = "../crates/voyager-nnue" }
 bullet = { git = "https://github.com/jw1912/bullet", rev = "c004ebf04025edf91c6ccac47e72d561062a46b5", package = "bullet_lib", features = ["cuda"] }
 
