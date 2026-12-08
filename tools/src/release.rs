@@ -349,7 +349,7 @@ pub fn release(a: &ReleaseArgs) -> io::Result<bool> {
             "bytes": bytes.len(),
             "format_version": 1,
             "arch_id": arch_id,
-            "license": "MIT OR Apache-2.0",
+            "license": "MIT",
             "architecture": architecture,
         },
         "crate": { "name": "voyager-nnue", "version": crate_version()?, "reads_this_net_from": min_crate },

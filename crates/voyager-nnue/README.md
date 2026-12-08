@@ -4,7 +4,7 @@ NNUE inference for the Voyager chess engine. The crate owns the net file
 format, quantization, feature indexing, SIMD and the forward pass; the engine owns accumulator
 storage, which features a move changes, and when to refresh.
 
-Licensed under MIT OR Apache-2.0. No dependencies.
+Licensed under MIT. No dependencies.
 
 ## Architecture (format 1, arch 2)
 
