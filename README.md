@@ -18,7 +18,7 @@ That's what lets Voyager evaluate millions of positions a second.
 | [`tools`](tools) | `nnue-tools`: prepares training data, and exports and checks networks |
 | [`trainer`](trainer) | The training program, built on [bullet](https://github.com/jw1912/bullet) |
 | [`datasets`](datasets) | What each training set was made from |
-| [`docs`](docs) | The [file format](docs/FORMAT.md) and [how to train a network](docs/TRAINING.md) |
+| [`docs`](docs) | The [architecture](docs/ARCHITECTURE.md), [file format](docs/FORMAT.md) and [how to train a network](docs/TRAINING.md) |
 
 ## The current network
 
@@ -34,8 +34,7 @@ It was trained on 520 million positions:
 - 116 million from Lichess Elite games, scored by Stockfish 19 at 40,000 nodes;
 - 404 million from Leela Chess Zero's training data.
 
-The file is 6.3 MB. The [crate's README](crates/voyager-nnue/README.md) describes the architecture
-in full.
+The file is 6.3 MB. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes the architecture in full.
 
 ## How networks are made and checked
 
